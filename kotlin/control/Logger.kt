@@ -19,7 +19,6 @@ import org.tfyh.data.Formatter
 import org.tfyh.data.ParserName
 import org.tfyh.util.Language
 import kotlin.time.Clock
-import kotlin.time.ExperimentalTime
 
 class Logger(
     private val logName: String) {
@@ -32,7 +31,7 @@ class Logger(
     private var log: MutableList<String> = mutableListOf()
 
     fun log(severity: LoggerSeverity, caller: String, message: String) {
-        if (severity == LoggerSeverity.DEBUG && !Config.getInstance().debug)
+        if (severity == LoggerSeverity.DEBUG && !Config.singleton().debug)
             return
         val now = Clock.System.now()
         val logLine = Formatter.format(now, ParserName.DATETIME, Language.EN) +
@@ -40,7 +39,7 @@ class Logger(
         println(logLine)
         log += logLine
 
-        val localCache = Config.getInstance().getLocalCache() ?: return
+        val localCache = Config.singleton().getLocalCache() ?: return
         val logStored = localCache.getItem(logName)
         if (logStored.length > logFileSize) {
             localCache.setItem("$CACHE_PATH/${logName}_previous", logStored)

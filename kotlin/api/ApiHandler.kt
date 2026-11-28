@@ -21,11 +21,12 @@ import io.ktor.client.request.*
 import io.ktor.client.request.forms.*
 import io.ktor.client.statement.*
 import io.ktor.http.*
-import javafx.scene.layout.Pane
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.runBlocking
 import org.tfyh.api.Container.ResultType
+import org.tfyh.control.Event
 import org.tfyh.control.EventHandlerIF
 import org.tfyh.control.Logger
 import org.tfyh.control.LoggerSeverity
@@ -33,8 +34,9 @@ import org.tfyh.data.Codec
 import org.tfyh.data.Config
 import org.tfyh.data.LocalCacheIF
 import org.tfyh.data.NoZoneDateTime
-import org.tfyh.jfx.ui.Looper
-import org.tfyh.util.Timer
+import org.tfyh.control.EventQueue
+import org.tfyh.control.Cron
+import org.tfyh.control.EventType
 import org.tfyh.util.User
 import kotlin.math.min
 import kotlin.time.Clock
@@ -45,7 +47,7 @@ import kotlin.time.Clock
  * parse responses and trigger response processing.
  */
 
-class ApiHandler private constructor(): EventHandlerIF {
+class ApiHandler private constructor(): Cron.Receiver, EventHandlerIF {
 
     enum class ApiStatusEnum {
         IDLE, BUSY, ALERT
@@ -64,33 +66,28 @@ class ApiHandler private constructor(): EventHandlerIF {
         const val MESSAGE_SEPARATOR_STRING = "\n-#|#-\n"
         const val MS_REPLACEMENT_STRING = "\n_#|#_\n"
 
-        private const val API_PENDING_MILLIS = 500L
         private const val API_PAUSE_AFTER_TIMEOUT_MILLIS = 10000L
         private const val TX_COUNT_PER_CONTAINER = 10
 
-
         private val instance = ApiHandler()
-        fun getInstance() = instance
+        fun singleton() = instance
     }
 
-    private val config = Config.getInstance()
+    private val config = Config.singleton()
     private val apiUri = "/tfyh/apiAccess"
     private val apiPostUri = "$apiUri/post_tx.php"
     private val apiUpdateCheckUri = "$apiUri/update_check.php"
 
     private var apiServerUrl: String = ""
-    private var apiServerVerified: Boolean = false
 
     private var started = false
-    var loginRetryActive: Boolean = false
+    fun setStarted(started: Boolean) { this.started = started }
     // the apiSessionId will be provided by the server. It may contain the user password in plain
     // text at session start. The user password will not be stored.
     private var apiSessionId: String = ""
     private var apiUserId: Int = -1
-    private var connected = false
-    fun isConnected() = connected
-    private var connectionStatus = 0
-    fun getConnectionStatus() = connectionStatus
+    fun getUserId() = apiUserId
+    private var loginResult = "login still to be done"
 
     // last data update and session activity timestamps (seconds)
     private var lastUpdateCheck = 0L
@@ -123,19 +120,26 @@ class ApiHandler private constructor(): EventHandlerIF {
     // the operation can be paused upon overload detection or timeout
     private var paused = 0L // wait time in milliseconds
 
-    private val container = Container.getInstance().apply { setApiHandler(this@ApiHandler) }
-    private var timer: Timer = Timer(::onTimerEvent)
+    private val container = Container.singleton().apply { setApiHandler(this@ApiHandler) }
     private lateinit var httpClient: HttpClient
     fun setHttpClient(httpClient: HttpClient) { this.httpClient = httpClient }
 
     private lateinit var localCache: LocalCacheIF
     fun getLocalCache() = localCache
     fun setLocalCache(localCache : LocalCacheIF) { this.localCache = localCache }
+
     private val logger = Logger("api")
     fun log(severity: LoggerSeverity, caller: String, message: String) = logger.log(severity, caller, message)
 
-    fun getUrl() = this.apiServerUrl
-    fun setUrl(url: String) { this.apiServerUrl = url }
+    fun getUrl() = apiServerUrl
+    fun setServerUrl(urlSetter: String) {
+        apiServerUrl = urlSetter
+        if (apiServerUrl.endsWith("/"))
+            apiServerUrl.substring(0, apiServerUrl.length - 1)
+        if ((apiServerUrl == "http://127.0.0.1") || (apiServerUrl == "http://localhost"))
+            apiServerUrl = localCache.localhostUrl() // this replaces the localhost for emulators
+    }
+
     fun getApiStatus(): ApiStatusEnum {
         return when (lastContainerResult.code) {
             20, 22 ->
@@ -144,34 +148,7 @@ class ApiHandler private constructor(): EventHandlerIF {
             else -> ApiStatusEnum.ALERT
         }
     }
-    /**
-     * Set the server Url and check whether it exists. Leave url empty to use the configured value
-     */
-    suspend fun connect(url: String = ""): Int {
-        if (connected)
-            return connectionStatus
-        var urlToCheck = url.ifEmpty { config.getItem(".app.club.dilbo_server").valueCsv() }
-        if (urlToCheck.endsWith("/"))
-            urlToCheck = urlToCheck.substring(0, urlToCheck.length - 1)
-        if ((urlToCheck == "http://127.0.0.1") || (urlToCheck == "http://localhost"))
-            urlToCheck = localCache.localhostUrl() // this replaces the localhost for emulators
-        if (urlToCheck.isEmpty())
-            return 998
-        // send
-        try {
-            val urlToGet = urlToCheck + apiUpdateCheckUri
-            val updateCheckResponse = httpClient.get(urlToGet)
-            if (updateCheckResponse.status.value in 200..299) {
-                apiServerUrl = urlToCheck
-                connected = true
-                connectionStatus = updateCheckResponse.status.value
-            }
-            return updateCheckResponse.status.value
-        } catch (_:Exception) {
-            currentCoroutineContext().ensureActive()
-        }
-        return 999
-    }
+
     /**
      * Set the credentials. Use the apiUserId and the apiSessionId var to store the password.
      * This will soon be replaced after the first session response received.
@@ -181,17 +158,21 @@ class ApiHandler private constructor(): EventHandlerIF {
         this.apiSessionId = apiPassword
     }
 
-    private fun initialiseTheQueue() {
+    /**
+     * Read all pending transaction left over in the local storage into the queue. Set the first transaction id.
+     * Trigger the login prompt if the apiUserId is -1.
+     **/
+    fun initialiseQueue(): Int {
         pendingQueue.clear()
         // add all stored pending write transactions to the queue
         val localCacheKeys = localCache.keys().toList()
         val pendingPrefix = "$CACHE_PATH_PENDING/tx-"
         for (cacheFileName in localCacheKeys) {
             if (cacheFileName.startsWith(pendingPrefix)) {
-                val tx = Transaction.readStored(cacheFileName.replace(pendingPrefix, "")
+                val tx = Transaction.readStoredForId(cacheFileName.replace(pendingPrefix, "")
                     .toInt())
-                // add, if it is a write transaction
-                if ((tx != null) &&
+                // add, if it is a write transaction of this user
+                if ((tx != null) && (tx.userId == apiUserId) &&
                     ((tx.type == Transaction.TxType.INSERT) ||
                             (tx.type == Transaction.TxType.UPDATE) ||
                             (tx.type == Transaction.TxType.DELETE))) {
@@ -211,39 +192,7 @@ class ApiHandler private constructor(): EventHandlerIF {
         } catch (_: Exception) {
             42
         }
-    }
-
-    /**
-     * start the transaction queue. This will 1. read all pending transactions from the local cache,
-     * prepend the session start transaction, trigger the settings loader and the database loader.
-     * The httpClient must be set to get any action done.
-     */
-    fun start() {
-        if (!started) {
-            initialiseTheQueue()
-            if (apiUserId == -1) {
-                Looper.getSingleton().append(EventHandlerIF.Event(EventHandlerIF.EventType.API_EVENT,
-                    name= "loginDo"))
-                return
-            }
-        }
-        // start the queue with a session start.
-        val txStart = addNewTxToPending(Transaction.TxType.SESSION, "start", emptyMap())
-        // put to front, in case stored transaction have already been added to the queue
-        pendingQueue.remove(txStart)
-        pendingQueue.add(0,txStart)
-        // continue with the request for modifications on the server configuration
-        addNewTxToPending(Transaction.TxType.LIST, ".modified", emptyMap())
-        pendingQueue.remove(txStart)
-        pendingQueue.add(1,txStart)
-
-        // set url and credentials
-        apiServerUrl = apiServerUrl.ifEmpty { config.getItem(".app.club.dilbo_server").valueCsv() }
-        // start the timer, if not yet started
-        if (!started) {
-            timer.start(API_PENDING_MILLIS)
-            started = true
-        }
+        return pendingQueue.size
     }
 
     /**
@@ -270,16 +219,13 @@ class ApiHandler private constructor(): EventHandlerIF {
 
         welcomeMessage = (apiParams["server_welcome_message"] ?: "").replace("//", "\n")
         // User information and permissions
-        val user = User.getInstance()
-        val previousUserId = user.userId()
+        val user = User.singleton()
         val apiUserCsv = apiParams["api_user"] ?: ""
         user.set(apiUserCsv)
-        val apiEvent = EventHandlerIF.Event(EventHandlerIF.EventType.API_EVENT, "sessionStarted")
-        Looper.getSingleton().append(apiEvent)
-        if (user.userId() != previousUserId) {
-            val userEvent = EventHandlerIF.Event(EventHandlerIF.EventType.API_EVENT, "userChanged")
-            Looper.getSingleton().append(userEvent)
-        }
+        EventQueue.append(type = EventType.API_EVENT, name = "sessionStarted")
+
+        // After successful authentication start the pending transactions processing
+        Cron.register(this@ApiHandler, 100L)
     }
 
     /**
@@ -304,9 +250,10 @@ class ApiHandler private constructor(): EventHandlerIF {
             tableName = tableName,
             record = record
         )
+        tx.userId = apiUserId
         pendingQueue.add(tx)
         tx.writeStored(CACHE_PATH_PENDING)
-        logger.log(LoggerSeverity.DEBUG, "ApiHandler.addNewTxToPending",
+        logger.log(LoggerSeverity.INFO, "ApiHandler.addNewTxToPending",
             "#${tx.transactionId} ${tx.type} ${tx.tableName}: Pending queue ++: " + pendingQueue.size)
         return tx
     }
@@ -345,19 +292,9 @@ class ApiHandler private constructor(): EventHandlerIF {
      * Check the queue, when the pending timer fires. If no transaction is busy,
      * send the first transaction in the queue.
      */
-    private suspend fun onTimerEvent () {
+    override suspend fun onCronMoment () {
 
-        // check the apiServerUrl, if not yet done (for manually entered URL)
-        if (!apiServerVerified && !loginRetryActive) {
-            val urlCheck = connect(apiServerUrl)
-            if ((urlCheck <= 299) && (urlCheck >= 200))
-                apiServerVerified = true
-            else {
-                loginRetryActive = true
-                Looper.getSingleton().append(EventHandlerIF.Event(EventHandlerIF.EventType.API_EVENT,"urlConfirmed"))
-            }
-        }
-        if (!apiServerVerified) return
+        if (!started) return
 
         // start transaction, if not busy nor enabled and a transaction is
         // pending
@@ -394,9 +331,10 @@ class ApiHandler private constructor(): EventHandlerIF {
      * Display a dialogue with the http connection error.
      */
     private fun showHttpsError(error: String) {
-        Looper.getSingleton().append(EventHandlerIF.Event(EventHandlerIF.EventType.API_EVENT,
-        "httpsError", message = "Internet connection error: $error"))
+        EventQueue.append(type = EventType.API_EVENT,
+                name = "httpsError", message = "Internet connection error: $error")
     }
+
     /**
      * Takes the pending transactions, builds a container, sends it, receives and processes the
      * server response. Returns the count of transactions which experience a temporary failure
@@ -418,10 +356,6 @@ class ApiHandler private constructor(): EventHandlerIF {
         }
 
         val txc = container.build(apiUserId, apiSessionId)
-        if (apiServerUrl.endsWith("/"))
-            apiServerUrl.substring(0, apiServerUrl.length - 1)
-        if ((apiServerUrl == "http://127.0.0.1") || (apiServerUrl == "http://localhost"))
-            apiServerUrl = localCache.localhostUrl() // this replaces the localhost for emulators
         // send
         val sendTo = apiServerUrl + apiPostUri
         val response = try {
@@ -460,7 +394,7 @@ class ApiHandler private constructor(): EventHandlerIF {
                     container.processResponse(response.bodyAsText(Charsets.UTF_8))
                 }
                 in 301..303 -> {
-                    // explicit server error
+                    // explicit server error: page moved
                     container.cResultCode =
                         ResultType.HTTP_COMMUNICATION_ERROR.result.code
                     container.cResultMessage = "Page was moved. HTTP status code: " + response.status.value
@@ -469,12 +403,12 @@ class ApiHandler private constructor(): EventHandlerIF {
                     logger.log(LoggerSeverity.ERROR,"ApiHandler.processNextApiContainer",
                         "$apiServerUrl: moved. Status = " + response.status.value)
                     apiServerUrl = ""
-                    connected = false
+                    setCredentials(-1, "")
                     handleHttpsError(ResultType.SERVER_ERROR.result)
-                    Looper.getSingleton().append(EventHandlerIF.Event(EventHandlerIF.EventType.MENU_EVENT, "login"))
+                    EventQueue.append(type = EventType.API_EVENT, name = "loginDo")
                 }
                 in 500..599 -> {
-                    // explicit server error
+                    // explicit server error: processing failure
                     container.cResultCode =
                         ResultType.SERVER_ERROR.result.code
                     container.cResultMessage = "HTTP status code: " + response.status.value
@@ -518,13 +452,74 @@ class ApiHandler private constructor(): EventHandlerIF {
         container.setFailedAndRemoveAllTransactions()
     }
 
-    override var isDisplayedOn: Pane? = null
-        get() = field // Access the backing field
-        set(value) { field = value } // Modify the backing field
+    /**
+     * Builds a container with a single SESSION start transaction, sends it, receives and processes the
+     * server response. Returns an error message on all failures else an empty String.
+     */
+    private suspend fun processApiLogin(): String {
 
-    override fun handleEvent(event: EventHandlerIF.Event): Boolean {
-        Looper.getSingleton().append(event)
-        return true
+        if ((apiUserId < 0) && apiSessionId.isEmpty())
+            return "user id or session id are missing"
+        // prepare
+        container.getEmpty()
+
+        // add as many transactions to the container as requested.
+        val nowMillis = Clock.System.now().toEpochMilliseconds()
+        transactionId++
+        val tx = Transaction(
+            apiHandler = this,
+            transactionId = transactionId,
+            type = Transaction.TxType.SESSION,
+            tableName = "start",
+            sentAt = nowMillis
+        )
+        container.transactions += tx
+
+        val txc = container.build(apiUserId, apiSessionId)
+        // send
+        val sendTo = apiServerUrl + apiPostUri
+        val response = try {
+            httpClient.submitForm (
+                url = sendTo,
+                formParameters = parameters { append("txc", txc) }
+            )
+        } catch (e: Exception) {
+            if (e is CancellationException)
+                currentCoroutineContext().ensureActive()
+            return "Could not connect to $apiServerUrl: ${e.message}."
+        }
+
+        return when (response.status.value) {
+            in 200..299 ->
+                // no error on http-level. Handle response. This will also issue the "sessionStarted" event.
+                container.processLoginResponse(response.bodyAsText(Charsets.UTF_8))
+            in 301..303 ->
+                // explicit server error
+                "The page was moved. Maybe a redirect from http to https? HTTP Status code: " +
+                        response.status.value + ". "
+            else ->
+                // explicit server error
+                "Server error. HTTP Status code: " + response.status.value + ". "
+        }
     }
+
+    /**
+     * handle credentials entry
+     */
+    override fun handleEvent(event: Event): Boolean {
+        if ((event.type == EventType.SUBMIT_EVENT) && (event.name == "loginDone")) {
+            runBlocking {
+                loginResult = processApiLogin()
+                if (loginResult.isNotEmpty())
+                    EventQueue.append(
+                        type = EventType.API_EVENT,
+                        name = "login",
+                        message = loginResult)
+            }
+            return true
+        }
+        return false
+    }
+
 
 }

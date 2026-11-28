@@ -53,6 +53,9 @@ data class NoZoneDateTime(val dateTimeCleansed: String = ""): Comparable<NoZoneD
             .replace("d", twoChars(day()))
     }
 
+    fun isEqualTo(other: NoZoneDateTime): Boolean =
+        (other.epochMins == this.epochMins) && (other.partialMillis == this.partialMillis)
+
     @Suppress("UNUSED")
     fun year() = try { parts[0].toInt() } catch (_: Exception) { 1970 }
     @Suppress("UNUSED")
@@ -164,6 +167,8 @@ data class NoZoneDateTime(val dateTimeCleansed: String = ""): Comparable<NoZoneD
          * this will be 36,233,000.
          */
         private fun getMillis(dateTimeCleansed: String): Int {
+            if (!dateTimeCleansed.contains(":"))
+                return 0
             val parts = dateTimeCleansed.split(":")
             if (parts.size < 3)
                 return (Clock.System.now().toEpochMilliseconds() % 60000).toInt()

@@ -183,7 +183,7 @@ object AppColours {
     }
 
     fun getColour(colorPath: String): Color {
-        val config = Config.getInstance()
+        val config = Config.singleton()
         val colorItem = config.getItem(".theme.colors.$colorPath")
         if (!colorItem.isValid())
             return defaultColor(colorPath)

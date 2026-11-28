@@ -25,7 +25,7 @@ class Indices private constructor() {
 
     companion object {
         private val instance = Indices()
-        fun getInstance() = instance
+        fun singleton() = instance
     }
 
     private val short2longUuid: MutableMap<String, String> = mutableMapOf()
@@ -44,8 +44,8 @@ class Indices private constructor() {
 
     init {
         clearAll()
-        missingNotice = "[" + I18n.getInstance().t("DcBmjj|not found") + "]"
-        userIdFieldName = Config.getInstance().getItem(".framework.users.user_id_field_name").valueStr()
+        missingNotice = "[" + I18n.singleton().t("DcBmjj|not found") + "]"
+        userIdFieldName = Config.singleton().getItem(".framework.users.user_id_field_name").valueStr()
     }
 
     internal fun clearAll() {
@@ -63,10 +63,12 @@ class Indices private constructor() {
      * i.e. the first 11 characters of a UUID.
      */
     fun add(uid: String, uuid: String, userId: String,
-                    tableName: String, name: String): String {
+            tableName: String, name: String,
+            invalidFrom : NoZoneDateTime = ParserConstraints.empty(ParserName.DATETIME) as NoZoneDateTime
+    ): String {
         var warnings = ""
         if (this.name2uuid[tableName] == null)
-                this.name2uuid[tableName] = mutableMapOf()
+            this.name2uuid[tableName] = mutableMapOf()
         if (uid.isNotEmpty()) {
             if (uid2table[uid] == null)
                 uid2table[uid] = tableName
@@ -153,11 +155,11 @@ class Indices private constructor() {
         val tableName = recordItem.name()
         if ((loaded[tableName] == true) && !forced)
             return ""
-        val userRole = User.getInstance().role()
-        if (userRole == Config.getInstance().getItem(".framework.users.anonymous_role").valueStr())
+        val userRole = User.singleton().role()
+        if (userRole == Config.singleton().getItem(".framework.users.anonymous_role").valueStr())
             return "No index built for anonymous user."
         val record = Record(recordItem)
-        val db = DataBase.getInstance()
+        val db = DataBase.singleton()
         val rows = db.select(tableName)
         var warnings = ""
         if (this.name2uuid[tableName] == null)
@@ -181,7 +183,7 @@ class Indices private constructor() {
         if (loaded["@all"] == true)
             return ""
         var warnings = ""
-        val tablesItem = Config.getInstance().getItem(".tables")
+        val tablesItem = Config.singleton().getItem(".tables")
         for (recordItem in tablesItem.children) {
             if (loaded[recordItem.name()] != true)
                 warnings += addTable(recordItem)
@@ -195,7 +197,7 @@ class Indices private constructor() {
      * The Form uses this public access to the #addTable private function
      */
     fun buildIndexOfNames(tableName: String) {
-        this.addTable(Config.getInstance().getItem(".tables.$tableName"), true)
+        this.addTable(Config.singleton().getItem(".tables.$tableName"), true)
     }
 
     /**
@@ -220,9 +222,9 @@ class Indices private constructor() {
      * Get the name of the user with the respective user id
      */
     fun getUserName(userId: Int): String {
-        val userTableName = Config.getInstance().getItem(".framework.users.user_table_name").valueStr()
+        val userTableName = Config.singleton().getItem(".framework.users.user_table_name").valueStr()
         if (loaded[userTableName] != true)
-            addTable(Config.getInstance().getItem(".tables.$userTableName"))
+            addTable(Config.singleton().getItem(".tables.$userTableName"))
         return userId2name[userId] ?: missingNotice
     }
 
@@ -236,7 +238,7 @@ class Indices private constructor() {
         if (tableName == "@all")
             addAll()
         else {
-            val recordItem = Config.getInstance().getItem(".tables.$tableName")
+            val recordItem = Config.singleton().getItem(".tables.$tableName")
             if (!recordItem.isValid())
                 return ""
             addTable(recordItem)
@@ -253,7 +255,7 @@ class Indices private constructor() {
             return ""
         val shortUuid = uuidOrShortUuid.substring(0, 11)
         if (tableName != "@all") {
-            val recordItem = Config.getInstance().getItem(".tables.$tableName")
+            val recordItem = Config.singleton().getItem(".tables.$tableName")
             if (!recordItem.isValid())
                 return ""
             addTable(recordItem)
@@ -277,7 +279,7 @@ class Indices private constructor() {
 
         // the index may not have been loaded
         if (this.name2uuid[tableName] == null)
-            this.addTable(Config.getInstance().getItem(".tables.$tableName"))
+            this.addTable(Config.singleton().getItem(".tables.$tableName"))
 
         val uuids = this.name2uuid[tableName]?.get(nameToResolve) ?: emptyList()
         if (uuids.isEmpty()) return ""
@@ -286,7 +288,7 @@ class Indices private constructor() {
         // multiple uuids for this name. get the most recent uuid used.
         // If more than one are valid, the result is a random choice between those.
         val mostRecent = mutableMapOf<String, String>()
-        val db = DataBase.getInstance()
+        val db = DataBase.singleton()
         for (uuid in uuids) {
             val rowForUuid = db.findByUuid(uuid)
             mostRecent[rowForUuid["invalid_from"] ?: ""] = uuid
@@ -299,6 +301,23 @@ class Indices private constructor() {
      * Get all names for a specific table as name => uuid-list
      */
     fun getNames(tableName: String) = this.name2uuid[tableName] ?: mutableMapOf()
+
+    /**
+     * Get all names for a specific table as name => uuid-list
+     */
+    fun getValidNames(tableName: String): MutableMap<String, String> {
+        val allNamesUuids = this.name2uuid[tableName] ?: mutableMapOf()
+        val validNames = mutableMapOf<String, String>()
+        val table = DataBase.singleton().getTableOrNull(tableName) ?: return validNames
+        for (name in allNamesUuids.keys) {
+            val uuids = allNamesUuids[name] ?: continue
+            for (uuid in uuids) {
+                if (table.isValid(uuid))
+                    validNames[name] = uuid
+            }
+        }
+        return validNames
+    }
 
     /**
      * Get a new uid which is checked against all existing to be really new. The randomiser ha a very

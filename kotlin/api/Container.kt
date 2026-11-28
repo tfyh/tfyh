@@ -17,9 +17,11 @@ package org.tfyh.api
 import org.tfyh.api.ApiHandler.Companion.API_VERSION
 import org.tfyh.api.ApiHandler.Companion.MESSAGE_SEPARATOR_STRING
 import org.tfyh.api.ApiHandler.Companion.MS_REPLACEMENT_STRING
-import org.tfyh.control.EventHandlerIF
 import org.tfyh.control.LoggerSeverity
 import org.tfyh.data.Codec
+import org.tfyh.control.EventQueue
+import org.tfyh.control.EventType
+import org.tfyh.util.I18n
 
 /**
  * The API container class providing container transmission check an error handling,
@@ -117,7 +119,7 @@ class Container private constructor() {
 
     companion object {
         private val container = Container()
-        fun getInstance() = container
+        fun singleton() = container
     }
 
     private lateinit var apiHandler: ApiHandler
@@ -197,7 +199,7 @@ class Container private constructor() {
      * failed and remove the transactions from the container to unblock the queue
      */
     fun setFailedAndRemoveAllTransactions() {
-        ApiHandler.getInstance().log(LoggerSeverity.ERROR,
+        ApiHandler.singleton().log(LoggerSeverity.ERROR,
             "Container.setFailedAndRemoveAllTransactions()",
             "Container #$cID failed: $cResultMessage. Invalidating all transactions.")
         transactions.forEach {
@@ -259,11 +261,13 @@ class Container private constructor() {
                             apiHandler.removeTxFromPending(tx)
                     // invalidate the credentials. That will suppress container generation
                     apiHandler.setCredentials(-1, "")
-                    val apiEvent =
-                        EventHandlerIF.Event(EventHandlerIF.EventType.API_EVENT,
-                            if (cResultCode == ResultType.UNKNOWN_CLIENT.result.code) "unknownClient"
-                            else "authenticationFailed")
-                    apiHandler.handleEvent(apiEvent)
+                    val isUnknownClient = (cResultCode == ResultType.UNKNOWN_CLIENT.result.code)
+                    val previousErrors = if (isUnknownClient)
+                        I18n.singleton().t("Error: User unknown")
+                    else
+                        I18n.singleton().t("Error: User authentication failed")
+                    EventQueue.append(type = EventType.API_EVENT,
+                        name = "login", message = previousErrors)
                 }
                 return
             }
@@ -272,9 +276,7 @@ class Container private constructor() {
             cResultCode = ResultType.SYNTAX_ERROR.result.code
             cParsingError += ResultType.SYNTAX_ERROR.result.message + plainShort
             setFailedAndRemoveAllTransactions()
-            val apiEvent =
-                EventHandlerIF.Event(EventHandlerIF.EventType.API_EVENT, "containerFailed")
-            apiHandler.handleEvent(apiEvent)
+            EventQueue.append(type = EventType.API_EVENT, name = "containerFailed")
             return
         }
 
@@ -333,4 +335,65 @@ class Container private constructor() {
                 "Container failed temporarily. Will retry. Reason: " + result.message)
     }
 
+    /**
+     * parse a server response into the transactions of this container and handle all errors and
+     * results - including the container's transactions
+     *
+     * @params String response to be parsed.
+     * @return true, if all transactions of the container received a response.
+     */
+    fun processLoginResponse (response: String): String {
+
+        // Handle API compatibility, container id and too few header parts errors
+        val plain = Codec.apiDecode(response)
+        val plainParts = plain.split(";")
+        if (plainParts.size < 4)
+            return "Container format syntax error."
+        val responseApiVersion = try { plainParts[0].toInt() } catch (_: NumberFormatException) { 0 }
+        if (responseApiVersion > version)
+            return "Container version compatibility error (response version $responseApiVersion > this version $version)."
+        val responseContainerId = try { plainParts[1].toInt() } catch (_: Exception) { -1 }
+        if (responseContainerId != cID)
+            return "Container id mismatch error ($responseContainerId != $cID)"
+
+        try {
+            val containerResult = getType(plainParts[2].toInt())
+            if (containerResult.result.code >= 40) {
+               // invalidate the credentials. That will suppress container generation
+               apiHandler.setCredentials(-1, "")
+               return "Container error: " + containerResult.result.message
+            }
+        } catch (_: NumberFormatException) {
+            return "Container error: NumberFormatException"
+        }
+
+        // split transaction responses within container.
+        val txcHeaderLength = plainParts[0].length + plainParts[1].length + plainParts[2].length + plainParts[3].length + 4
+        val txcBody = if (plain.length < txcHeaderLength) "" else plain.substring(txcHeaderLength)
+
+        // handle no transactions in container error
+        if (txcBody.isEmpty())
+            return "Container error: empty body"
+
+        // parse and handle transactions
+        val loginResponse = txcBody.split(MESSAGE_SEPARATOR_STRING).first()
+        if (loginResponse.isNotEmpty()) {
+            val tx = transactions[0]
+            // the result code may already have been set by a container error
+            if (tx.resultCode > 40)
+                return "Transaction error: " + tx.resultMessage
+            else {
+                tx.parseResponse(loginResponse)
+                if (tx.resultCode > 40)
+                    return "Transaction error: " + tx.resultMessage
+                else {
+                    tx.processTransaction()
+                    if (tx.resultCode >= 40)
+                        return "Transaction error: " + tx.resultMessage
+                }
+            }
+        }
+        transactions.clear()
+        return ""
+    }
 }

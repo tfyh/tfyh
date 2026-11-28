@@ -28,12 +28,12 @@ class Item private constructor(parentItemSetter: Item?, definition: Map<String, 
         if (PropertyName.valueOfOrInvalid(nameSetter) !== PropertyName.INVALID) {
             val errorMessage = "Forbidden child name $nameSetter detected at " +
                     (parentItemSetter?.fullPath() ?: "???") + ". Aborting."
-            Config.getInstance().logger.log(LoggerSeverity.ERROR, "Item.constructor", errorMessage)
+            Config.singleton().logger.log(LoggerSeverity.ERROR, "Item.constructor", errorMessage)
             "forbidden_$nameSetter"
         } else if (discouragedNames.indexOf(nameSetter) >= 0) {
             val errorMessage = "Discouraged child name " + nameSetter + " detected at " +
                     (parentItemSetter?.fullPath() ?: "???") + ". Changed to " + nameSetter + "!"
-            Config.getInstance().logger.log(LoggerSeverity.ERROR, "Item.constructor", errorMessage)
+            Config.singleton().logger.log(LoggerSeverity.ERROR, "Item.constructor", errorMessage)
             "$nameSetter!"
         } else
             nameSetter
@@ -60,7 +60,7 @@ class Item private constructor(parentItemSetter: Item?, definition: Map<String, 
         if (definition["value_type"] == "template") {
             // if it is a template, copy the template
             val templatePath = definition["value_reference"] ?: "#invalid"
-            val templateItem = Config.getInstance().getItem(templatePath)
+            val templateItem = Config.singleton().getItem(templatePath)
             if (templateItem.isValid()) {
                 for (templateChild in templateItem.children) {
                     val newChild = Item(this,
@@ -77,7 +77,7 @@ class Item private constructor(parentItemSetter: Item?, definition: Map<String, 
     /**
      * Convenience function to simplify the validity check.
      */
-    fun isValid() = (this != Config.getInstance().invalidItem)
+    fun isValid() = (this != Config.singleton().invalidItem)
 
     // generic search function
     // =======================
@@ -123,7 +123,7 @@ class Item private constructor(parentItemSetter: Item?, definition: Map<String, 
          * Sort all top level branches according to the canonical sequence.
          */
         fun sortTopLevel() {
-            val config = Config.getInstance()
+            val config = Config.singleton()
             val sortCache = mutableListOf<Item>()
             for (topBranchName in Config.allSettingsFiles)
                 if (config.getItem(".$topBranchName") !== config.rootItem)
@@ -157,7 +157,7 @@ class Item private constructor(parentItemSetter: Item?, definition: Map<String, 
         for (child in this.children) {
             val childValue = definition[child.name()]
             if (childValue != null)
-                child.parseProperty("actual_value", childValue, Config.getInstance().language())
+                child.parseProperty("actual_value", childValue, Config.singleton().language())
         }
     }
     /**
@@ -230,12 +230,12 @@ class Item private constructor(parentItemSetter: Item?, definition: Map<String, 
     fun value()= properties[PropertyName.ITEM_VALUE] ?: _type.defaultValue()
     fun valueCsv() = Formatter.formatCsv(this.value(), _type.parser())
     fun valueSql() = Formatter.format(this.value(), _type.parser(), Language.SQL)
-    fun valueStr() = Formatter.format(this.value(), _type.parser(), Config.getInstance().language())
+    fun valueStr() = Formatter.format(this.value(), _type.parser(), Config.singleton().language())
     // localised, i.e. translated properties
     fun label() = if (properties[PropertyName.ITEM_LABEL] != null)
-        I18n.getInstance().t(properties[PropertyName.ITEM_LABEL] as String) else _type.typeLabel()
+        I18n.singleton().t(properties[PropertyName.ITEM_LABEL] as String) else _type.typeLabel()
     fun description() = if (properties[PropertyName.ITEM_DESCRIPTION] != null)
-        I18n.getInstance().t(properties[PropertyName.ITEM_DESCRIPTION] as String) else _type.typeDescription()
+        I18n.singleton().t(properties[PropertyName.ITEM_DESCRIPTION] as String) else _type.typeDescription()
     // get the token of a localised property for translation editing support
     private fun getToken(resource: String?) = if ((resource != null) && (resource.length > 6) && (resource.substring(6,7) == "|"))
             resource.substring(0, 6) else "000000"
@@ -287,7 +287,7 @@ class Item private constructor(parentItemSetter: Item?, definition: Map<String, 
      * will return "" and path() "#none".
      */
     fun fullPath(): String {
-        if (this == Config.getInstance().rootItem)
+        if (this == Config.singleton().rootItem)
             return "."
         var path = _name
         var current = this
@@ -296,13 +296,13 @@ class Item private constructor(parentItemSetter: Item?, definition: Map<String, 
             current = current.parent()
             if (passed.contains(current.path())) {
                 val recursionPath = current.name() + "(#recursion#)." + path
-                Config.getInstance().logger.log(LoggerSeverity.ERROR, "Item.getPath()",
+                Config.singleton().logger.log(LoggerSeverity.ERROR, "Item.getPath()",
                     "Recursion detected in configuration. Please correct: $recursionPath"
                 )
                 return recursionPath
             }
             passed.add(current.path())
-            path = if (current == Config.getInstance().rootItem) ".$path" else "${current.name()}.$path"
+            path = if (current == Config.singleton().rootItem) ".$path" else "${current.name()}.$path"
         }
         return path
     }
@@ -393,8 +393,8 @@ class Item private constructor(parentItemSetter: Item?, definition: Map<String, 
      * Read a source file into the settings tree. Existing items will be overwritten.
      */
     fun readSourceFile(source: String) {
-        val config = Config.getInstance()
-        val settingsCsv = Config.getInstance().getLocalCache()?.getItem(source) ?: ""
+        val config = Config.singleton()
+        val settingsCsv = Config.singleton().getLocalCache()?.getItem(source) ?: ""
         if (settingsCsv.isEmpty()) return
         val settings = Codec.csvToMap(settingsCsv)
         for (setting in settings) {
@@ -486,7 +486,7 @@ class Item private constructor(parentItemSetter: Item?, definition: Map<String, 
         if (tenantOnly) {
             // load the default branch
             val topBranchPath = "." + source.substring(source.lastIndexOf("/") + 1)
-            Config.getInstance().loadBranch(topBranchPath, true)
+            Config.singleton().loadBranch(topBranchPath, true)
         }
         val items = if (this.source.endsWith("packaged")) mutableListOf( this )
                     else mutableListOf()
@@ -513,7 +513,7 @@ class Item private constructor(parentItemSetter: Item?, definition: Map<String, 
      * Compare item with its 'default' and return all properties which have a different value.
      */
     private fun nonDefaultProperties(): MutableMap<PropertyName, Any> {
-        val defaultReference = Config.getInstance().getItem(this.fullPath(), true)
+        val defaultReference = Config.singleton().getItem(this.fullPath(), true)
         if (defaultReference.isValid())
             return this.properties
 
@@ -534,7 +534,7 @@ class Item private constructor(parentItemSetter: Item?, definition: Map<String, 
      * @returns Int the level.
      **/
     fun getLevel(): Int {
-        if ((this === Config.getInstance().rootItem) || !this.isValid())
+        if ((this === Config.singleton().rootItem) || !this.isValid())
             return 0
         return this.fullPath().split(".").size - 1
     }

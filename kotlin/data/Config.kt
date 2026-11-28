@@ -22,6 +22,7 @@ import org.tfyh.util.I18n
 import org.tfyh.util.Language
 import org.tfyh.util.ResProviderIF
 import org.tfyh.util.User
+import java.io.File
 
 /**
  * A utility class to load all application configuration.
@@ -65,7 +66,7 @@ class Config private constructor() {
         private val invalidItemDefinition = mapOf("_path" to "#none", "_name" to "invalid", "item_label" to "invalid item", "value_type" to "none" )
         private val instance = Config()
 
-        fun getInstance() = instance
+        fun singleton() = instance
         // no Kotlin implementation
         @Suppress("Unused")
         fun getModified(): String = ""
@@ -80,7 +81,7 @@ class Config private constructor() {
 
     private val loaded: MutableMap<String, Boolean> = mutableMapOf()
     private var ready = false
-    var localFilePath = ""
+    var localFilePath: String = File(".").canonicalPath ?: "null"
 
     private var language: Language = Language.EN
     internal val logger = Logger("config")
@@ -109,7 +110,7 @@ class Config private constructor() {
             return invalidItem
         val names = path.substring(1).split(".")
         var i = 0
-        var parent: Item? = getInstance().rootItem
+        var parent: Item? = singleton().rootItem
         while ((i < names.size) && (parent != null) && parent.hasChild(names[i]))
             parent = parent.getChild(names[i++])
         return if (parent == null) invalidItem
@@ -155,7 +156,8 @@ class Config private constructor() {
                 }
             } else {
                 // plugins and flavours have a subdirectory per plugin and flavour
-                for (key in localCache?.keys() ?: listOf()) {
+                val localCacheKeyCopy = localCache?.keys() ?: listOf()
+                for (key in localCacheKeyCopy) {
                     if (key.startsWith("Config/$settingsDir") && key.endsWith(branchName))
                         rootToUse.readSourceFile(key)
                 }
@@ -199,10 +201,10 @@ class Config private constructor() {
         // set tables and language
         Record.copyCommonFields()  // this loads the tables configuration branch
 
-        // specific for the client implementation: read ui layouts and theme settings
         getItem(".framework") // in PHP and JavaScript this is not needed.
         getItem(".templates")
         getItem(".app")
+        // specific for the client implementation: read ui layouts and theme settings
         getItem(".ui")
         getItem(".theme")
 
@@ -216,7 +218,7 @@ class Config private constructor() {
         } catch (_: Exception) {}
 
         // trigger the loading of the language resource file
-        I18n.getInstance().loadResource(language, resProvider)
+        I18n.singleton().loadResource(language, resProvider)
 
         // loading completed, trigger recomposition
         ready = true

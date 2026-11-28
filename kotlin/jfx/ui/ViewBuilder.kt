@@ -16,20 +16,16 @@ package org.tfyh.jfx.ui
 
 import javafx.application.Platform
 import javafx.geometry.Insets
-import javafx.scene.Node
 import javafx.scene.Scene
 import javafx.scene.layout.Pane
-import javafx.scene.layout.VBox
 import javafx.stage.Modality
 import javafx.stage.Stage
-import javafx.stage.Window
 import javafx.util.Builder
+import org.tfyh.control.Event
 import org.tfyh.control.EventHandlerIF
-import org.tfyh.control.EventHandlerIF.EventType
 import org.tfyh.control.Logger
 import org.tfyh.control.LoggerSeverity
 import org.tfyh.data.Config
-import org.tfyh.data.DataBase
 import org.tfyh.jfx.design.AppColours
 
 /**
@@ -40,14 +36,41 @@ import org.tfyh.jfx.design.AppColours
  */
 class ViewBuilder private constructor(): Builder<Pane?>, EventHandlerIF {
 
+    /**
+     * @param sizing the sizing constraints to apply to compute the stage size
+     * @param insets the insets (inner margin) to use for the content
+     * @param runLater set true if showing the stage may be called by a non UI thread
+     */
+    enum class StageType(val sizing: Array<Float>, val insets: Insets, val runLater: Boolean) {
+        // classes are ordered in a "z-level"-order, i.e. from closest to farthest from the primary stage
+        LOGIN_PROMPT (promptSizing, dialogInsets, true),
+        FORM (modalSizing, modalInsets, false),
+        STATISTICS (modalSizing, modalInsets, false),
+        MESSAGE (dialogSizing, dialogInsets, true),
+        SUGGEST_TEXT (promptSizing, dialogInsets, false);
+
+        fun initStage(stage: Stage) {
+            stage.initModality(Modality.APPLICATION_MODAL)
+            stage.initOwner(null)
+            val dimensions = singleton().getStageDimensions(this)
+            stage.minWidth = dimensions.widthPx.toDouble()
+            stage.minHeight = dimensions.heightPx.toDouble()
+        }
+    }
+
     companion object {
 
+        val promptSizing = arrayOf(0.5F, 0.5F, 0.5F)
         val dialogSizing = arrayOf(0.8F, 0.7F, 0.6F)
         val modalSizing = arrayOf(0.9F, 0.8F, 0.7F)
+
+        val dialogInsets = Insets(30.0)
+        val modalInsets = Insets(20.0)
+
         var fontZoom: Float = 1.2F
 
         private val instance = ViewBuilder()
-        fun getInstance() = instance
+        fun singleton() = instance
 
     }
 
@@ -55,87 +78,58 @@ class ViewBuilder private constructor(): Builder<Pane?>, EventHandlerIF {
         fun isPortrait() = widthPx < heightPx
     }
 
-    private lateinit var eventHandler: EventHandlerIF
     private lateinit var uiProviderFactory: UIProviderFactoryIF
     private var widthPx: Int = 400
     private var heightPx: Int = 400
     internal val logger = Logger("ui")
 
     private var layoutRoot: Sector? = null
-    private val registeredHandlers: MutableMap<EventHandlerIF, MutableList<EventType>> = mutableMapOf()
 
-    class DialogOrModalStage(isModal: Boolean, owner: Window) : Stage() {
-        init {
-            if (isModal) initModality(Modality.APPLICATION_MODAL)
-            try {
-                initOwner(owner)
-            } catch (_: IllegalStateException) {}
-            onCloseRequest = {
-                clearOnClose()
-                val sceneRoot = scene.root
-                if (sceneRoot is Pane)
-                    getInstance().removeHandlerByPane(sceneRoot)
-            }
-        }
-
-        fun removeContent(pane: Pane) {
-            val children = mutableListOf<Node>()
-            // copy the children to avoid a concurrent modification exception
-            pane.children.toCollection(children)
-            for (child in children) {
-                if (child is Pane)
-                    removeContent(child)
-                else pane.children.remove(child)
-            }
-        }
-        fun clearOnClose() {
-            val rootNode = scene.root
-            if (rootNode is Pane)
-                removeContent(rootNode)
-        }
-    }
-
-    private val dialogInsets = Insets(30.0)
-    private val modalInsets = Insets(20.0)
-
-    private lateinit var editDialogue: DialogOrModalStage
-    private lateinit var dialogue: DialogOrModalStage
-    private lateinit var modal: DialogOrModalStage
+    private var loginStage: Stage = Stage()
+    private var formStage: Stage = Stage()
+    private var statisticsStage: Stage = Stage()
+    private var messageStage: Stage = Stage()
+    private var suggestTextStage: Stage = Stage()
 
     /**
      * Bringing the modal back to front in stagesToFron() does remove the selection popup of autocompletion fields.
      * Set modalPopupActive to true to disable the modal's toFront() call
      */
     var modalPopupActive = false
-    private lateinit var main : Stage
+    private lateinit var primaryStage : Stage
 
-    fun init(eventHandler: EventHandlerIF, uiProviderFactory: UIProviderFactoryIF, primaryStage: Stage, width: Int, height: Int) {
-        this.eventHandler = eventHandler
+    fun init(uiProviderFactory: UIProviderFactoryIF, primaryStage: Stage, width: Int, height: Int) {
         this.uiProviderFactory = uiProviderFactory
-        this.main = primaryStage
-        this.modal = DialogOrModalStage(true, main).apply {
-            onCloseRequest = {  }
-        }
-        this.dialogue = DialogOrModalStage(false, modal)
-        this.editDialogue = DialogOrModalStage(false, modal)
+        this.primaryStage = primaryStage
+        StageType.LOGIN_PROMPT.initStage(loginStage)
+        StageType.FORM.initStage(formStage)
+        StageType.STATISTICS.initStage(statisticsStage)
+        StageType.MESSAGE.initStage(messageStage)
+        StageType.SUGGEST_TEXT.initStage(suggestTextStage)
         this.widthPx = width
         this.heightPx = height
     }
 
     /**
-     * Get the maximum size of a modal depending on the sizing constraints and the screen width
+     * Get the preferred dimensions of a modal stage depending on the type's sizing constraints and the screen width.
      */
-    fun getModalMaxDimensions(sizing: Array<Float>) = Dimensions(
-        if (widthPx < 500) (widthPx * sizing[0]).toInt()
-        else if (widthPx < 1200) (widthPx * sizing[1]).toInt()
-        else (1200 * sizing[1]).toInt(),
-        if (heightPx < 500) (heightPx * sizing[0]).toInt()
-        else if (heightPx < 1200) (heightPx * sizing[1]).toInt()
-        else if (heightPx < 1800) (heightPx * sizing[2]).toInt()
-        else (1800 * sizing[2]).toInt()
-    )
+    fun getStageDimensions(type: StageType): Dimensions {
+        val sizing = type.sizing
+        return Dimensions(
+            if (widthPx < 500) (widthPx * sizing[0]).toInt()
+            else if (widthPx < 1200) (widthPx * sizing[1]).toInt()
+            else (1200 * sizing[1]).toInt(),
+            if (heightPx < 500) (heightPx * sizing[0]).toInt()
+            else if (heightPx < 1200) (heightPx * sizing[1]).toInt()
+            else if (heightPx < 1800) (heightPx * sizing[2]).toInt()
+            else (1800 * sizing[2]).toInt()
+        )
+    }
 
-    fun isPortrait() = ((widthPx.toDouble() / heightPx) < 0.8)
+    /**
+     * @return the result of (width / height < 0.8) for the screen
+     */
+    fun isPortraitScreen() = ((widthPx.toDouble() / heightPx) < 0.8)
 
     /**
      * Print the hierarchy of the content pane to the console
@@ -152,96 +146,65 @@ class ViewBuilder private constructor(): Builder<Pane?>, EventHandlerIF {
     }
 
     /**
-     * Remove the event handlers which are displayed as UI-provider on a pane from the EventHandler registration.
+     * Show a modal stage. Its owner will be the topmost showing one.
+     * @param type the type of the modal stage to use. relevant for the sizing
+     * @param content the content to be shown
      */
-    private fun removeEventHandlers(pane: Pane) {
-        removeHandlerByPane(pane)
-        for (childPane in pane.children)
-            if (childPane is Pane)
-                removeEventHandlers(childPane)
-    }
-
-    /**
-     * Show a text as dialogue. The text may have formatting information. Invoked using the Platform.runLater
-     * thread shift mechanics.
-     */
-    fun showDialogue(text: String) {
-        val formatted = StyledText.toAnnotatedString(text)
-        Platform.runLater {
-            dialogue.scene = Scene(VBox(10.0, formatted).apply {
-                padding = dialogInsets
-                if (Config.getInstance().debug)
-                    border = AppColours.borderTest()
-            })
-            dialogue.show()
+    fun show(type: StageType, content: Pane) {
+        // select the modalStage to use
+        val modalStage = when (type) {
+            StageType.LOGIN_PROMPT -> loginStage
+            StageType.FORM -> formStage
+            StageType.STATISTICS -> statisticsStage
+            StageType.MESSAGE -> messageStage
+            StageType.SUGGEST_TEXT -> suggestTextStage
         }
-    }
-
-    /**
-     * Show the translation suggestion edit dialogue. Invoked using the Platform.runLater thread shift mechanics.
-     */
-    fun showEditDialogue(content: Pane) {
-        editDialogue.scene = Scene(content.apply {
-            padding = modalInsets
-            if (Config.getInstance().debug)
+        // add the content
+        modalStage.scene = Scene(content.apply {
+            padding = type.insets
+            if (Config.singleton().debug)
                 border = AppColours.borderTest()
         })
-        editDialogue.show()
-    }
-
-    /**
-     * Show the modal. Must be invoked from the UI Thread.
-     */
-    fun showModal(content: Pane) {
-        modal.scene = Scene(content.apply {
-            padding = modalInsets
-            if (Config.getInstance().debug)
-                border = AppColours.borderTest()
-        })
-        modal.show()
-        // for debug purposes only
-        // printViewHierarchy(content)
-    }
-
-    /**
-     * Hide the edit dialogue. Must be invoked from the UI Thread.
-     */
-    fun hideEditDialogue() {
-        editDialogue.hide()
+        // show the modal stage
+        try {
+            if ((type.runLater))
+                Platform.runLater { modalStage.show() }
+            else
+                modalStage.show()
+        } catch (_: IllegalStateException) {
+            logger.log(LoggerSeverity.WARNING, "ViewBuilder.show()", "Failed to show $type")
+        }
     }
 
     /**
      * Hide the modal. Must be invoked from the UI Thread.
      */
-    fun hideModal() {
-        modal.hide()
-        modalPopupActive = false
+    fun hideLogin() {
+        loginStage.hide()
     }
-
-    override var isDisplayedOn: Pane? = null
-        get() = field // Access the backing field
-        set(value) { field = value } // Modify the backing field
-
-    override fun handleEvent(event: EventHandlerIF.Event): Boolean {
-
-        var isHandled = false
-        for (registeredHandler in registeredHandlers.keys)
-            if (registeredHandlers[registeredHandler]?.contains(event.type) ?: false)
-                isHandled = (registeredHandler.handleEvent(event) or isHandled)
-
-        if (event.type == EventType.DATA_EVENT) {
-            val table = DataBase.getInstance().getTableOrNull(event.sourceItem.name()) ?: return false
-            layoutRoot?.notifyChange(table, event.uid, event.name) ?: return false
-            return true
+        /**
+     * Hide the modal. Must be invoked from the UI Thread.
+     */
+    fun hide(type: StageType) {
+        if (type == StageType.FORM) modalPopupActive = false
+        try {
+            when (type) {
+                StageType.LOGIN_PROMPT -> loginStage.hide()
+                StageType.FORM -> formStage.hide()
+                StageType.STATISTICS -> statisticsStage.hide()
+                StageType.MESSAGE -> messageStage.hide()
+                StageType.SUGGEST_TEXT -> suggestTextStage.hide()
+            }
+        } catch (_: IllegalStateException) {
+            logger.log(LoggerSeverity.WARNING, "ViewBuilder.hide()", "Failed to show $type")
         }
-        return isHandled
     }
 
     override fun build(): Pane {
         // the main will always show up in the background
-        val config = Config.getInstance()
+        val config = Config.singleton()
         val layoutName =
-            if (isPortrait())
+            if (isPortraitScreen())
                 config.getItem(".ui.profiles.dilbo.portrait").valueCsv()
             else
                 config.getItem(".ui.profiles.dilbo.landscape").valueCsv()
@@ -255,30 +218,11 @@ class ViewBuilder private constructor(): Builder<Pane?>, EventHandlerIF {
         return main
     }
 
-    fun registerHandler(eventHandler: EventHandlerIF, eventType: EventType) {
-        val registration = registeredHandlers[eventHandler] ?: mutableListOf()
-        registration.add(eventType)
-        registeredHandlers[eventHandler] = registration
-        Config.getInstance().logger.log(LoggerSeverity.DEBUG,"ViewBuilder.registerHandler()",
-            "Registered ${eventHandler}. All handlers size = " + registeredHandlers.size)
-    }
-
-    fun removeHandler(eventHandler: EventHandlerIF) {
-        registeredHandlers.remove(eventHandler)
-        Config.getInstance().logger.log(LoggerSeverity.DEBUG,"ViewBuilder.removeHandler()",
-            "Removed $eventHandler. " + registeredHandlers.size + " are left.")
-    }
-
-    fun removeHandlerByPane(isDisplayedOn: Pane?) {
-        if (isDisplayedOn == null)
-            return
-        // Collect all to remove and remove this collection to avoid concurrency violations
-        val toRemove = mutableListOf<EventHandlerIF>()
-        for (handler in registeredHandlers.keys)
-            if (handler.isDisplayedOn == isDisplayedOn)
-                toRemove.add(handler)
-        for (handler in toRemove)
-            removeHandler(handler)
+    /**
+     * The ViewBuilder propagates the event to all UI providers through the sector hierarchy.
+     */
+    override fun handleEvent(event: Event): Boolean {
+        return layoutRoot?.handleEvent(event) ?: false
     }
 
 }

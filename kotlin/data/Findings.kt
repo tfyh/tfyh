@@ -42,7 +42,7 @@ object Findings {
      */
     fun addFinding(reasonCode: Int, violatingValueStr: String, violatedLimitStr: String = "")
     {
-        val i18n = I18n.getInstance()
+        val i18n = I18n.singleton()
         when (reasonCode) {
             1 -> errors += (i18n.t("Im6RzC|Format error in °%1°.", violatingValueStr))
             2 -> errors += (i18n.t("4j2U0W|Numeric value required i...", violatingValueStr))

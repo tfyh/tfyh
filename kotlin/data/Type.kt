@@ -76,11 +76,11 @@ class Type(definition: Map<String, String>) {
     /**
      * Return the localised, i.e. translated property
      */
-    internal fun typeLabel() = I18n.getInstance().t(properties[PropertyName.ITEM_LABEL] as String? ?: "")
+    internal fun typeLabel() = I18n.singleton().t(properties[PropertyName.ITEM_LABEL] as String? ?: "")
     /**
      * Return the localised, i.e. translated property
      */
-    internal fun typeDescription() = I18n.getInstance().t(properties[PropertyName.ITEM_DESCRIPTION] as String? ?: "")
+    internal fun typeDescription() = I18n.singleton().t(properties[PropertyName.ITEM_DESCRIPTION] as String? ?: "")
 
     // property getter functions for other
     fun nodeHandling() = properties[PropertyName.NODE_HANDLING] as String? ?: ""

@@ -16,7 +16,7 @@ package org.tfyh.data
 
 enum class ParserName {
     BOOLEAN, INT, LONG, DOUBLE, // native numeric
-    DATE, DATETIME, // native LocalDate, LocalDateTime
+    DATE, DATETIME, // native NoZoneDateTime
     TIME, // native int
     STRING, // native String. No parsing, no formatting applied
     INT_LIST, STRING_LIST, // Strings which shall be parsed as array

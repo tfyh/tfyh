@@ -27,8 +27,8 @@ class Property (definition: Map<String, String>) {
             definition["parser"] ?: "missing_property_field__description")
 
     fun name(): String { return propertyName }
-    fun label(): String { return I18n.getInstance().t(propertyLabel) }
-    fun description(): String { return I18n.getInstance().t(propertyDescription) }
+    fun label(): String { return I18n.singleton().t(propertyLabel) }
+    fun description(): String { return I18n.singleton().t(propertyDescription) }
     fun parser(valueType: Type): ParserName { return if (propertyParser == ParserName.NONE) valueType.parser() else propertyParser }
     fun usesParserOfValue(): Boolean { return (propertyParser == ParserName.NONE) }
 

@@ -15,27 +15,18 @@
 package org.tfyh.jfx.ui
 
 import javafx.geometry.Insets
-import javafx.scene.layout.Background
-import javafx.scene.layout.BackgroundFill
-import javafx.scene.layout.Border
-import javafx.scene.layout.BorderStroke
-import javafx.scene.layout.BorderStrokeStyle
-import javafx.scene.layout.BorderWidths
-import javafx.scene.layout.CornerRadii
-import javafx.scene.layout.HBox
-import javafx.scene.layout.Pane
-import javafx.scene.layout.VBox
+import javafx.scene.layout.*
+import org.tfyh.control.Event
 import org.tfyh.control.EventHandlerIF
 import org.tfyh.data.Config
 import org.tfyh.data.Item
-import org.tfyh.data.Table
 import org.tfyh.jfx.design.AppColours
 import org.tfyh.jfx.design.AppDimensions
 
 /**
  * The Sector may be understood as empty container carrying UI content provided by a UIProvider.
  */
-class Sector(val item: Item, private val uiProviderFactory: UIProviderFactoryIF, val parent: Sector?): Pane() {
+class Sector(val item: Item, private val uiProviderFactory: UIProviderFactoryIF, val parent: Sector?): Pane(), EventHandlerIF {
 
     // read the configuration
     /**
@@ -71,7 +62,7 @@ class Sector(val item: Item, private val uiProviderFactory: UIProviderFactoryIF,
      * The ui interface content provider for this sector. Will only be needed if the sector is a leaf.
      */
     private val uiProvider: UIProviderIF? = uiProviderFactory.getProvider(
-        item.getChild("provider") ?: Config.getInstance().invalidItem, dimensions, this)
+        item.getChild("provider") ?: Config.singleton().invalidItem, dimensions, this)
 
     private val childSectors = mutableListOf<Sector>()
 
@@ -80,18 +71,6 @@ class Sector(val item: Item, private val uiProviderFactory: UIProviderFactoryIF,
         for (childSector in childSectors)
             branchAsString += childSector.getLayoutHierarchy()
         return branchAsString
-    }
-
-    fun notifyChange(table: Table, uid: String, modification: String) {
-        val event = EventHandlerIF.Event(EventHandlerIF.EventType.DATA_EVENT,
-            modification, uid, table.record.item)
-        if (uiProvider != null) {
-            if (uiProvider is EventHandlerIF) {
-                uiProvider.handleEvent(event)
-            }
-        }
-        for (childSector in childSectors)
-            childSector.notifyChange(table, uid, modification)
     }
 
     private fun size() = if (horizontal) w else h
@@ -215,9 +194,11 @@ class Sector(val item: Item, private val uiProviderFactory: UIProviderFactoryIF,
             setMaxSize(w.toDouble(), h.toDouble())
             if (childSectors.isEmpty())
                 onMouseClicked = { e ->
-                    if (e.isControlDown) ViewBuilder.getInstance().showDialogue(this@Sector.getHierarchy())
+                    if (e.isControlDown)
+                        ViewBuilder.singleton().show(ViewBuilder.StageType.MESSAGE,
+                            StyledText.toAnnotatedString(this@Sector.getHierarchy()))
                 }
-            if (Config.getInstance().debug)
+            if (Config.singleton().debug)
                 border = AppColours.borderTest()
         }
         return pane
@@ -238,6 +219,19 @@ class Sector(val item: Item, private val uiProviderFactory: UIProviderFactoryIF,
      */
     override fun toString(): String {
         return "Sector ${item.name()}@${item.path()} $w*$h ($x,$y)"
+    }
+
+    /**
+     * pass the event to the own ui provider and all child sectors. That will bubble down events to all ui elements
+     * which can handle events.
+     */
+    override fun handleEvent(event: Event): Boolean {
+        var isHandled = false
+        if (uiProvider is EventHandlerIF)
+            isHandled = uiProvider.handleEvent(event) || isHandled
+        for (childSector in childSectors)
+            isHandled = childSector.handleEvent(event) || isHandled
+        return isHandled
     }
 
     companion object {

@@ -28,7 +28,7 @@ fun textAreaInput(
     return VBox(
         appLabel(formField.label, formField.item), textArea
     ).apply {
-        if (Config.getInstance().debug)
+        if (Config.singleton().debug)
             background = AppColours.backgroundTest()
     }
 }

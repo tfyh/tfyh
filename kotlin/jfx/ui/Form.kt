@@ -18,9 +18,7 @@ import javafx.scene.input.KeyCode
 import javafx.scene.layout.HBox
 import javafx.scene.layout.Pane
 import javafx.scene.layout.VBox
-import org.tfyh.api.ApiHandler
-import org.tfyh.api.Transaction
-import org.tfyh.control.EventHandlerIF
+import org.tfyh.control.Event
 import org.tfyh.data.*
 import org.tfyh.jfx.design.AppColours
 import org.tfyh.jfx.design.AppDimensions
@@ -67,7 +65,7 @@ class Form(
             formDefinitionToUse = "rowTag;names;labels\n$formDefinitionToUse"
         val definitionRows = Codec.csvToMap(formDefinitionToUse)
         this.inputFields = mutableMapOf()
-        val config = Config.getInstance()
+        val config = Config.singleton()
 
         // identify form columns count
         formColumnsCount = 0
@@ -116,6 +114,7 @@ class Form(
                                 listPosition = inputFieldName.substring(inputFieldName.indexOf("#") + 1).toInt()
                             } catch (_: Exception) {}
                         }
+                        // create the FormField for the input
                         if (inputFieldName.isNotEmpty())
                             this.inputFields[inputFieldName] =
                                 if (_recordItem.hasChild(dataFieldName))
@@ -130,6 +129,7 @@ class Form(
                                 FormField(this, config.invalidItem, modifierChar, virtualName,
                                     virtualName, useRowTag, i, 0,{ }, formColumnsSpan)
                         }
+                        // for split list input fields: create the FormField for the joined field, if not yet existing
                         if ((listPosition > 0) && (_recordItem.hasChild(dataFieldName))
                                 && (this.inputFields[dataFieldName] == null))
                             this.inputFields[dataFieldName] = FormField(
@@ -188,11 +188,11 @@ class Form(
     override fun build (): Pane {
         // set headline and error message
         val headline = HBox(0.0,
-            appLabel(formHeadline.ifEmpty { _recordItem.label() }, Config.getInstance().invalidItem, AppFonts.h3))
+            appLabel(formHeadline.ifEmpty { _recordItem.label() }, Config.singleton().invalidItem, AppFonts.h3))
         formRows.clear()
         formRows.add(headline)
         if (previousErrors.isNotEmpty())
-        formRows.add(HBox(appLabel(previousErrors, Config.getInstance().invalidItem,
+        formRows.add(HBox(appLabel(previousErrors, Config.singleton().invalidItem,
             textColor = AppColours.all_form_input_invalid)))
         // build form
         val inputNames = inputFields.keys.toList()
@@ -241,11 +241,11 @@ class Form(
 
     /**
      * read and validate all values entered. Trigger a redo on validation errors.
-     * @param redoEvent the event passed on to the redo function
+     * @param event the event which triggered the form to show
      * @param redoFunction the redo function to call. Usually the "do"-form
      * @return true, if the validation confirms changes of data
      */
-    fun validate(redoEvent: EventHandlerIF.Event, redoFunction: (event: EventHandlerIF.Event) -> Unit): Boolean {
+    fun validate(event: Event, redoFunction: (event: Event) -> Unit): Boolean {
         this.formErrors = ""
         var anyChange = false
         for (fieldName in inputFields.keys) {
@@ -262,17 +262,19 @@ class Form(
                 return anyChange
         previousErrors = formErrors
         formErrors = ""
-        redoFunction(redoEvent)
+        redoFunction(event.appendCloneToQueue(newMessage = previousErrors)) // never reuse an event. That may mix up the event queue.
         // because the validation failed, this function will not record any change
         return false
     }
 
     /**
-     * Submit the form to the API to insert or to update the record.
-     * @param uid set a valid uid to update and an empty uid for insert. For insert a new uid is generated.
-     * @return the API transaction for update or insert
+     * Submit the form to the API to insert or to update the record. Records are never deleted, but cancelled which is
+     * performed as update.
+     * @param uid the event uid
+     * @param isInsert set true to create an insert transaction, false to create an update transaction
      */
-    fun submit(uid: String = ""): Transaction {
+    fun submit(uid: String = "", isInsert: Boolean) {
+
         val record: MutableMap<String, String> = mutableMapOf()
         for (inputFieldName in inputFields.keys) {
             val inputField = inputFields[inputFieldName]
@@ -283,29 +285,18 @@ class Form(
                 record[inputFieldName] = Formatter.format(inputField.validated, inputField.type.parser(),
                     Language.CSV)
         }
-        val insert = uid.isEmpty()
-        if (insert)
+        if (isInsert)
             record["uid"] = Ids.generateUid(6)
         else
             record["uid"] = uid
         // set modified = "0" to indicate that this transaction is not yet stored on the server
         record["modified"] = "0"
-        val apiHandler = ApiHandler.getInstance()
-        val tx = apiHandler.addNewTxToPending(
-            txType = if (insert) Transaction.TxType.INSERT else Transaction.TxType.UPDATE,
-            tableName = _recordItem.name(),
-            record = record
-        )
-        // execute the change in the local database. After transaction execution this will then be
-        // confirmed by the server response and any changes made at the server are side then merged.
-        val db = DataBase.getInstance()
-        if (tx.type == Transaction.TxType.INSERT)
-            db.insert(tx.tableName, tx.record)
-        else if (tx.type == Transaction.TxType.UPDATE)
-            db.update(tx.tableName, tx.record)
-
-        // return the transaction to add the callback function
-        return tx
+        // execute the change in the database. The DataBase class will handle the API interface (write through mode)
+        val db = DataBase.singleton()
+        if (isInsert)
+            db.insert(_recordItem.name(), record, true)
+        else  // There is no delete option. Cancelling will keep the record as cancelled, not delete it.
+            db.update(_recordItem.name(), record, true)
     }
 
 }

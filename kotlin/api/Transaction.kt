@@ -18,7 +18,6 @@ import org.tfyh.api.ApiHandler.Companion.MESSAGE_SEPARATOR_STRING
 import org.tfyh.api.ApiHandler.Companion.MS_REPLACEMENT_STRING
 import org.tfyh.control.LoggerSeverity
 import org.tfyh.data.Codec
-import org.tfyh.data.Config
 import org.tfyh.data.DataBase
 import org.tfyh.data.Ids
 import org.tfyh.data.SettingsLoader
@@ -112,7 +111,7 @@ data class Transaction(
             val isServerGenerated: Boolean
         )
 
-        val apiHandler = ApiHandler.getInstance()
+        val apiHandler = ApiHandler.singleton()
         val localCache = apiHandler.getLocalCache()
 
         // this function is used to initialise the ResultType enum
@@ -127,9 +126,26 @@ data class Transaction(
          * read a transaction from the local storage. Return null on errors. Returns a new Transaction
          * instead of updating the existing one.
          */
-        fun readStored(id: Int): Transaction? {
+        fun readStoredForId(id: Int): Transaction? {
+            return readStored(
+                localCache.getItem("${ApiHandler.CACHE_PATH_PENDING}/tx-$id"), id)
+        }
+
+        /**
+         * read a transaction from the local storage. Return null on errors. Returns a new Transaction
+         * instead of updating the existing one.
+         */
+        fun readStored(plainPlusUser: String, id: Int = 0): Transaction? {
+            val userPartEndPosition = plainPlusUser.indexOf("::")
+            if (userPartEndPosition < 0) return null
+            val userId = try {
+                plainPlusUser.substring(0, userPartEndPosition).toInt()
+            } catch (_: NumberFormatException) {
+                -1
+            }
+            val plain = plainPlusUser.substring(userPartEndPosition + 2)
             // transaction values as set by the request
-            val parts = Codec.splitCsvRow(localCache.getItem("${ApiHandler.CACHE_PATH_PENDING}/tx-$id"))
+            val parts = Codec.splitCsvRow(plain)
             if (parts.size < 6)
                 return null
             var transactionId = id
@@ -151,8 +167,8 @@ data class Transaction(
                 resultMessage = parts[9]
             } catch (_: Exception) {}
 
-            // only return a Transaction, itf at least a table name was recognised
-            return if (tableName.isNotEmpty())
+            // only return a Transaction, if at least the id and table name was recognised
+            return if (tableName.isNotEmpty() && (transactionId > 0))
                 Transaction(
                     apiHandler = apiHandler,
                     transactionId = transactionId,
@@ -163,14 +179,23 @@ data class Transaction(
                     closedAt = closedAt,
                     resultCode = resultCode,
                     resultMessage = resultMessage,
-                ) else
+                ).apply {
+                    this.userId = userId
+                }
+            else
                 null
         }
-
     }
 
+    /**
+     * The authorising user is not transported within the transaction, but in the container header. However,
+     * transactions are stored in the local cache to allow a redo, if the internet failed. For this case the user id
+     * of the issuing user is remembered to ensure that only the user who has issued the transaction can redo it.
+     */
+    var userId: Int = -1
+
     override fun toString() : String {
-        var plain = "${transactionId};$type;$tableName;$sentAt;$resultAt;$closedAt;$resultCode;$resultMessage;"
+        var plain = "$transactionId;$type;$tableName;$sentAt;$resultAt;$closedAt;$resultCode;$resultMessage;"
         for (key in record.keys) {
             val valueToStore = Codec.encodeCsvEntry(record[key]?.replace(MESSAGE_SEPARATOR_STRING, MS_REPLACEMENT_STRING))
             plain += "$key;$valueToStore;"
@@ -185,22 +210,28 @@ data class Transaction(
     fun writeStored(cachePath: String) {
         // encode to CSV
         val plain = this.toString()
+        val plainPlusUser = ApiHandler.singleton().getUserId().toString() + "::" + plain
         // write it to the cache
-        localCache.setItem("$cachePath/tx-${transactionId}", plain)
+        localCache.setItem("$cachePath/tx-${transactionId}", plainPlusUser)
         // update the maximum transaction ID
-        localCache.setItem("$cachePath/tx-max", transactionId.toString())
+        val txMax = try {
+            localCache.getItem("$cachePath/tx-max").toInt()
+        } catch (_: Exception) {
+            0
+        }
+        if (transactionId > txMax)
+            localCache.setItem("$cachePath/tx-max", transactionId.toString())
 
-        // cleanse done and failed queues. Only keep the last 100 done transactions
+        // cleanse done and failed queues. Only keep the transactions of the last 10 days
+        val now = Clock.System.now().toEpochMilliseconds()
+        val gracePeriod = 240 * 3_600_000L // 10 days in milliseconds
         if ((cachePath == ApiHandler.CACHE_PATH_DONE)
             || (cachePath == ApiHandler.CACHE_PATH_FAILED)) {
             for (cached in localCache.keys())
                 if (cached.startsWith(cachePath)) {
-                    val idStr = cached.replace("$cachePath/tx-", "")
-                    try {
-                        val id = idStr.toInt()
-                        if ((transactionId - id) > 100)
-                            localCache.removeItem(cached)
-                    } catch (_:Exception) {}
+                    val cachedTx = readStored(localCache.getItem(cached))
+                    if ((cachedTx == null) || (cachedTx.sentAt < (now - gracePeriod)))
+                        localCache.removeItem(cached)
                 }
         }
     }
@@ -250,12 +281,11 @@ data class Transaction(
             }
         }
         this.closedAt = Clock.System.now().toEpochMilliseconds()
-        if (Config.getInstance().debug)
-            apiHandler.log(
-                LoggerSeverity.INFO, "Transaction.processTransaction()",
-                "#$transactionId $type $tableName [${apiHandler.pendingQueueSize()}]: " +
-                        resultType.result.message
-            )
+        apiHandler.log(
+            LoggerSeverity.INFO, "Transaction.processTransaction()",
+            "#$transactionId $type $tableName [${apiHandler.pendingQueueSize()}]: " +
+                    resultType.result.message
+        )
         // delete the transaction from the pending queue
         apiHandler.removeTxFromPending(this)
         // add the transaction to the done queue
@@ -277,8 +307,8 @@ data class Transaction(
         if (tableName != "close") {
             apiHandler.onSessionResponse(resultMessage)
             apiHandler.log(
-                LoggerSeverity.INFO, "ApiHandler.onSessionResponse",
-                apiHandler.getWelcomeMessage().replace("<br>", "\n")
+                LoggerSeverity.INFO, "ApiHandler.onSessionResponse()",
+                apiHandler.getWelcomeMessage().replace("\n", " // ")
             )
         }
         return ResultType.RESPONSE_SUCCESSFULLY_PROCESSED
@@ -299,7 +329,7 @@ data class Transaction(
                 else -> settingsLoader.onSettingsResponse(this)
             }
         } else {
-            val db = DataBase.getInstance()
+            val db = DataBase.singleton()
             val changed = db.mergeTable(tableName, resultMessage)
             if (changed) db.store()
         }

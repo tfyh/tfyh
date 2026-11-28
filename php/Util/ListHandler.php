@@ -312,7 +312,7 @@ class ListHandler extends ListHandlerKernel
                     $valueCsv = substr($valueCsv, 0, $entrySizeLimit - 3) . "...";
                 if ((str_contains($valueCsv, "\"")) || (str_contains($valueCsv, "\n")) ||
                     (str_contains($valueCsv, ";")))
-                    $rowStr .= '"' . str_replace('"', '""', $valueCsv) . '";';
+                    $rowStr .= ";" . '"' . str_replace('"', '""', $valueCsv) . '";';
                 else
                     $rowStr .= ";" . $valueCsv;
                 if (!is_null($onlyFirstOf) && ($key == $onlyFirstOf))

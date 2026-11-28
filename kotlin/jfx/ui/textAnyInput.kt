@@ -17,7 +17,6 @@ package org.tfyh.jfx.ui
 import javafx.scene.control.PasswordField
 import javafx.scene.control.TextField
 import javafx.scene.layout.*
-import javafx.scene.paint.Paint
 import org.tfyh.data.Config
 import org.tfyh.data.Type
 import org.tfyh.jfx.design.AppColours
@@ -35,7 +34,7 @@ fun textAnyInput(
     return VBox(
         appLabel(formField.label, formField.item), entryField
     ).apply {
-        if (Config.getInstance().debug)
+        if (Config.singleton().debug)
             background = AppColours.backgroundTest()
     }
 }

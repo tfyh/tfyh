@@ -16,6 +16,8 @@ package org.tfyh.data
 
 import org.tfyh.api.ApiHandler
 import org.tfyh.api.Transaction
+import org.tfyh.control.EventQueue
+import org.tfyh.control.EventType
 import org.tfyh.control.LoggerSeverity
 
 class SettingsLoader {
@@ -26,7 +28,15 @@ class SettingsLoader {
      * responses
      */
     companion object {
-        private val serverTimes = mutableMapOf<String, Double>()
+
+        /**
+         * get the list of modified time stamps for the configuration files from the server. This will update the local
+         * configuration cache.
+         */
+        fun initialise() {
+            ApiHandler.singleton().addNewTxToPending(
+                Transaction.TxType.LIST, ".modified", mutableMapOf())
+        }
 
         /**
          * Return true if the configuration file is invalid. This may happen in case of server
@@ -48,7 +58,7 @@ class SettingsLoader {
             if (fileIsInvalid) {
                 localCache?.removeItem(fileName)
                 localCache?.removeItem("$fileName.modified")
-                Config.getInstance().logger.log(LoggerSeverity.ERROR,
+                Config.singleton().logger.log(LoggerSeverity.ERROR,
                     "SettingsLoader.invalidConfigurationFile()",
                     "Invalid configuration file " + fileName + ". Starts with '" +
                             contents.substring(0, 100) + " ...'." + "The file was removed.")
@@ -57,6 +67,8 @@ class SettingsLoader {
             return false
         }
     }
+
+    private val serverTimes = mutableMapOf<String, Double>()
 
     /**
      * Read the server modified timestamps using the transaction response
@@ -80,12 +92,12 @@ class SettingsLoader {
      */
     fun onModifiedResponse(response: String) {
         readServerModified(response)
-        val apiHandler = ApiHandler.getInstance()
+        val apiHandler = ApiHandler.singleton()
         for (settingsFile in serverTimes.keys) {
             // only non-packaged configuration files are loaded from the server. The program versions
             // of client and server may differ and packaged settings are linked to the version
             if (!settingsFile.startsWith("Config/packaged")) {
-                val localCache = Config.getInstance().getLocalCache()
+                val localCache = Config.singleton().getLocalCache()
                 val localModified =
                     try {
                         localCache?.getItem("$settingsFile.modified")?.toDouble() ?: 0.0
@@ -109,13 +121,15 @@ class SettingsLoader {
         if (invalidConfigurationFile(settingsFile, tx.resultMessage.trim()))
             return // logging was already done
 
-        val localCache = Config.getInstance().getLocalCache() ?: return
+        val localCache = Config.singleton().getLocalCache() ?: return
         localCache.setItem(settingsFile, tx.resultMessage.trim())
         localCache.setItem("$settingsFile.modified", serverTimes[settingsFile].toString())
 
         val topBranchName = settingsFile.substring(settingsFile.lastIndexOf("/") + 1)
-        val topBranch = Config.getInstance().rootItem.getChild(topBranchName)
+        val topBranch = Config.singleton().rootItem.getChild(topBranchName)
         topBranch?.readSourceFile(settingsFile)
+
+        EventQueue.append(EventType.API_EVENT, "settingsChanged")
 
     }
 

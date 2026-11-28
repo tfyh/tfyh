@@ -61,6 +61,7 @@ data class FormField (
     private var parentInput: Pane? = null
 
     val options: MutableMap<String, String> = mutableMapOf() // the set of options for select and autocomplete fields
+    var optionsTableName: String = "" // if the options are read from a table, this holds its name
     var preset: String = "" // the preset value as String
 
     var entered: SimpleStringProperty = SimpleStringProperty("") // the entered value as String
@@ -82,14 +83,14 @@ data class FormField (
         isProperty = (propertyName !== PropertyName.INVALID)
         // the item to be modified is either a property, a child of the
         // config item of this form or a generic form field
-        val recordItem = parentItem.getChild(nameDataField) ?: Config.getInstance().invalidItem
-        val formFieldsItem = Config.getInstance().getItem(".framework.form_fields")
+        val recordItem = parentItem.getChild(nameDataField) ?: Config.singleton().invalidItem
+        val formFieldsItem = Config.singleton().getItem(".framework.form_fields")
 
         item = if (isProperty) recordItem else {
             if (parentItem.hasChild(nameDataField))
-                parentItem.getChild(nameDataField) ?: Config.getInstance().invalidItem
+                parentItem.getChild(nameDataField) ?: Config.singleton().invalidItem
             else
-                formFieldsItem.getChild(nameDataField) ?: Config.getInstance().invalidItem
+                formFieldsItem.getChild(nameDataField) ?: Config.singleton().invalidItem
         }
         name =
             if (((modifierChar == "~")) && ! isProperty && ! item.isValid())
@@ -136,7 +137,7 @@ data class FormField (
      */
     fun readOptions() {
 
-        val config = Config.getInstance()
+        val config = Config.singleton()
         val valueReference = item.valueReference()
         if (valueReference.isEmpty())
             return
@@ -162,12 +163,12 @@ data class FormField (
                 options[child.label()] = child.name()
         } else {
             // a table. The array is options[name] = uuid
-            val tableName = valueReference.split(".")[0]
-            val indices = Indices.getInstance()
-            indices.buildIndexOfNames(tableName)
-            val names = indices.getNames(tableName)
+            optionsTableName = valueReference.split(".")[0]
+            val indices = Indices.singleton()
+            indices.buildIndexOfNames(optionsTableName)
+            val names = indices.getValidNames(optionsTableName)
             for (name in names.keys)
-                options[name] = if (names[name]?.isEmpty() != false) "" else names[name]?.getOrNull(0) ?: ""
+                options[name] = names[name] ?: ""
         }
     }
 
@@ -201,8 +202,8 @@ data class FormField (
         val parser = type.parser()
         val isDateOrDateTime = (parser === ParserName.DATE) || (parser === ParserName.DATETIME)
         val isMissingNotice = (inputType == FormFieldType.AUTOSELECT) &&
-                (formattedValue == Indices.getInstance().missingNotice)
-        val language = if (isDateOrDateTime) Language.CSV else Config.getInstance().language()
+                (formattedValue == Indices.singleton().missingNotice)
+        val language = if (isDateOrDateTime) Language.CSV else Config.singleton().language()
         preset =
             if (isDateOrDateTime)
                 Formatter.format(Parser.parse(formattedValue, parser, language), parser, Language.CSV)
@@ -229,7 +230,9 @@ data class FormField (
         if (toResolve is ArrayList<*>) {
             val resolved = mutableListOf<Any>()
             for (item in toResolve)
-                resolved.add(options[item] ?: (item ?: ""))
+                resolved.add(options[item] ?:
+                    (Indices.singleton().getUuid(optionsTableName, item.toString()).
+                    ifEmpty { item }))
             return resolved
         }
         // for uuid_or_name type fields a reference may validly not be resolvable
@@ -248,7 +251,7 @@ data class FormField (
                     && (modifierChar != "!") && (modifierChar != "~")
             // do not validate data, if mandatory and empty.
             if ((modifierChar == "*") && entered.value.isEmpty()) {
-                findings += I18n.getInstance().t("anPDZr|Please enter a value in ...", label) + ","
+                findings += I18n.singleton().t("anPDZr|Please enter a value in ...", label) + ","
                 entered.value = "?"
                 isValid = false
             }
@@ -256,7 +259,7 @@ data class FormField (
                 val toValidate = entered.value.ifEmpty { preset }
                 // parse (syntactical check)
                 Findings.clearFindings()
-                parsed = Parser.parse(toValidate, type.parser(), Config.getInstance().language())
+                parsed = Parser.parse(toValidate, type.parser(), Config.singleton().language())
                 // validate: limits and reference resolving
                 validated = if (item.valueReference().isNotEmpty())
                                 resolve(parsed)
@@ -285,7 +288,7 @@ data class FormField (
             }
         }
         if (changed)
-            Config.getInstance().logger.log(
+            Config.singleton().logger.log(
                 LoggerSeverity.DEBUG, "formField.validate()", this.name
                     + " changed to " + (if (type == Type["password"]) "********" else this.entered) +
                         ", i.e. " + (if (type == Type["password"]) "********" else this.validated.toString()) +
@@ -299,11 +302,11 @@ data class FormField (
      * @return Int = 0 if the object's table is not versioned; 1 if the object is valid; 2 if the object is now invalid; 3 if the uuid is not matched in any table.
      */
     fun periodCheck(uuid: String): Record.VersionValidity {
-        val indices = Indices.getInstance()
+        val indices = Indices.singleton()
         val tableName = indices.getTableForUuid(uuid)
-        if (tableName == Indices.getInstance().missingNotice)
+        if (tableName == Indices.singleton().missingNotice)
             return Record.VersionValidity.NOT_FOUND
-        val records = DataBase.getInstance().selectByMatch(tableName, mutableMapOf("uuid" to uuid))
+        val records = DataBase.singleton().selectByMatch(tableName, mutableMapOf("uuid" to uuid))
         if (records.isEmpty())
             return Record.VersionValidity.NOT_FOUND
 
@@ -355,9 +358,9 @@ data class FormField (
             FormFieldType.AUTOSELECT -> textAutoCompleteInput(this)
             FormFieldType.SUBMIT ->  submitButton(label, onSubmit)
             FormFieldType.NONE -> Pane()
-            FormFieldType.CHECKBOX -> VBox(appLabel("TODO: checkbox", Config.getInstance().invalidItem))
-            FormFieldType.TIME -> VBox(appLabel("TODO: time", Config.getInstance().invalidItem))
-            FormFieldType.RADIO -> VBox(appLabel("TODO: radio button", Config.getInstance().invalidItem))
+            FormFieldType.CHECKBOX -> VBox(appLabel("TODO: checkbox", Config.singleton().invalidItem))
+            FormFieldType.TIME -> VBox(appLabel("TODO: time", Config.singleton().invalidItem))
+            FormFieldType.RADIO -> VBox(appLabel("TODO: radio button", Config.singleton().invalidItem))
         }.apply {
             prefWidth = formFieldWidth
             minWidth = formFieldWidth

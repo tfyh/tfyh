@@ -18,7 +18,7 @@ class I18n private constructor() {
 
     companion object {
         private val i18n = I18n()
-        fun getInstance() = i18n
+        fun singleton() = i18n
     }
 
     // localization

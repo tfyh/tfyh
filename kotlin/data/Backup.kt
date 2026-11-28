@@ -19,8 +19,8 @@ package org.tfyh.data
  */
 object Backup {
 
-    val dataBase = DataBase.getInstance()
-    val config = Config.getInstance()
+    val dataBase = DataBase.singleton()
+    val config = Config.singleton()
 
     fun create(path: String) {
         val configBackupString = config.createBackup()

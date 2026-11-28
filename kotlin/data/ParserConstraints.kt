@@ -139,8 +139,8 @@ object ParserConstraints {
             ParserName.INT -> value is Int && (value <= INT_MIN)
             ParserName.LONG -> value is Long && (value == LONG_EMPTY)
             ParserName.DOUBLE -> value is Double && (value == DOUBLE_EMPTY)
-            ParserName.DATE -> value == DATE_EMPTY // NoZoneDateTime is an Object, no cast needed
-            ParserName.DATETIME -> value == DATETIME_EMPTY // NoZoneDateTime is an Object, no cast needed
+            ParserName.DATE -> value is NoZoneDateTime && value.isEqualTo(DATE_EMPTY)
+            ParserName.DATETIME -> value is NoZoneDateTime && value.isEqualTo(DATETIME_EMPTY)
             ParserName.TIME -> value is Int && (value == TIME_EMPTY)
             ParserName.STRING -> value is String && (value == STRING_EMPTY)
             ParserName.NONE -> true // none values are empty by definition

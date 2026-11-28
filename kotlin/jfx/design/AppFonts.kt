@@ -40,7 +40,7 @@ object AppFonts {
         return Font.loadFont(fontAsStream, 16.0) ?: defaultFont
     }
     
-    fun load(resProvider: ResProviderIF, fontZoom: Float) {
+    fun load(resProvider: ResProviderIF, fontZoom: Double) {
         pFontSize *= fontZoom
         clientFont = loadFont(resProvider, "prompt_medium.ttf")
         p = Font.font(FONT_FAMILY_DILBO, FontWeight.MEDIUM,FontPosture.REGULAR, pFontSize)

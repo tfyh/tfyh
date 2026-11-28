@@ -35,9 +35,9 @@ class User private constructor(
         private var isPrivilegedRole = mutableMapOf<String, Boolean>()
         var includedRoles = mutableMapOf<String, List<String>>()
         private val instance = User()
-        fun getInstance() = instance
+        fun singleton() = instance
         fun setIncludedRoles() {
-            val roles = Config.getInstance().getItem(".access.roles")
+            val roles = Config.singleton().getItem(".access.roles")
             for (role in roles.getChildren()) {
                 val mainRole = role.name()
                 var includedRoles = role.valueStr()

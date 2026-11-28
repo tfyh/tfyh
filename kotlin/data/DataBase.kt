@@ -17,10 +17,11 @@ package org.tfyh.data
 import org.tfyh.api.ApiHandler
 import org.tfyh.api.ListConditionsIF
 import org.tfyh.api.Transaction
-import org.tfyh.control.EventHandlerIF
 import org.tfyh.control.Logger
 import org.tfyh.control.LoggerSeverity
 import org.tfyh.data.Table.Selector
+import org.tfyh.control.EventQueue
+import org.tfyh.control.EventType
 import kotlin.math.max
 
 @Suppress("Unused")
@@ -29,21 +30,20 @@ class DataBase private constructor() {
     companion object {
         private val instance = DataBase()
         internal const val CACHE_PATH = "Data"
-        fun getInstance() = instance
+        fun singleton() = instance
     }
 
     // the list of tables: name => table
     private val tables: MutableMap<String, Table> = mutableMapOf()
     private val logger : Logger = Logger("database")
-    private var _tableOfFindBy: Table = Table(Config.getInstance().invalidItem)
+    private var _tableOfFindBy: Table = Table(Config.singleton().invalidItem)
 
-    private var eventListener : EventHandlerIF? = null
+    private val eventQueue = EventQueue.singleton()
     private var listConditionsIF : ListConditionsIF? = null
     private var localCache : LocalCacheIF? = null
     fun tableOfFindBy() = _tableOfFindBy.record.item.name()
 
     fun log(severity: LoggerSeverity, caller: String, message: String) = logger.log(severity, caller, message)
-    fun setEventListener(eventListener : EventHandlerIF) { this.eventListener = eventListener }
     fun setListConditionsIF(listConditionsIF : ListConditionsIF) { this.listConditionsIF = listConditionsIF }
     fun setLocalCache(localCache : LocalCacheIF) { this.localCache = localCache }
 
@@ -52,9 +52,10 @@ class DataBase private constructor() {
      * not available in the local cache, a transaction for download is appended to the API queue.
      * @param localCacheOnly set true to skip download of data, if not available
      */
-    fun load(localCacheOnly : Boolean = false) {
-        val recordItems = Config.getInstance().getItem(".tables").getChildren()
-        Indices.getInstance().clearAll()
+    fun load(localCacheOnly : Boolean = false): String {
+        var loaded = ""
+        val recordItems = Config.singleton().getItem(".tables").getChildren()
+        Indices.singleton().clearAll()
         for (recordItem in recordItems) {
             // read the data from local cache first
             val modified = localCache?.getItem("$CACHE_PATH/${recordItem.name()}.modified") ?: "0.0"
@@ -63,10 +64,10 @@ class DataBase private constructor() {
             if (csv.isNotEmpty()) {
                 if (table != null) {
                     val changed = mergeTable(recordItem.name(), csv)
+                    loaded += ", " + recordItem.name()
                     if (changed) {
-                        val event = EventHandlerIF.Event(EventHandlerIF.EventType.DATA_EVENT,
-                            "merge", "", recordItem)
-                        eventListener?.handleEvent(event)
+                        EventQueue.append(type = EventType.DATA_EVENT,
+                            name = "merge", sourceItem = table.record.item)
                     }
                 }
             }
@@ -82,14 +83,21 @@ class DataBase private constructor() {
                     updateTable(recordItem.name(), modifiedAfter)
             }
         }
+        return if (loaded.isNotEmpty()) loaded.substring(2) else "none"
     }
+
+    /**
+     * Some lists have further conditions to be filled. To be able to read back a table after change of a record,
+     * provide these conditions.
+     */
+    internal fun getListConditions(tableName: String) = listConditionsIF?.getFurtherConditions(tableName) ?: mapOf()
 
     /**
      * Create a "LIST" transaction for the tableName and records modified after modifiedAfter as
      * seconds after the epoch. Add a conditions map for further filtering.
      */
     fun updateTable(tableName: String, modifiedAfter: Double) {
-        val apiHandler = ApiHandler.getInstance()
+        val apiHandler = ApiHandler.singleton()
         val furtherConditions = listConditionsIF?.getFurtherConditions(tableName) ?: mapOf()
         apiHandler.addNewTxToPending(Transaction.TxType.LIST, tableName,
                 mapOf("set" to "client", "modified_after" to modifiedAfter.toString())
@@ -101,14 +109,13 @@ class DataBase private constructor() {
      * Insert a row. row must have a field "uid" with a value that is not yet used.
      * The table row will have exactly the same values as row, no defaults are added or removed.
      */
-    fun insert(tableName: String, row: Map<String, String>) {
+    fun insert(tableName: String, row: Map<String, String>, clientTriggered: Boolean) {
         val table = getTableOrNull(tableName) ?: return
-        val changed = table.insert(row)
+        val changed = table.insert(row, clientTriggered)
         if (changed)  {
             val uid = row["uid"] ?: ""
-            val event = EventHandlerIF.Event(EventHandlerIF.EventType.DATA_EVENT,
-                "insert", uid, table.record.item)
-            eventListener?.handleEvent(event)
+            EventQueue.append(type = EventType.DATA_EVENT,
+                name = "insert", uid = uid, sourceItem = table.record.item)
         }
     }
 
@@ -117,14 +124,13 @@ class DataBase private constructor() {
      * The row-values will overwrite the current values of the table row, extra fields
      * of the table row will be kept.
      */
-    fun update(tableName: String, row: Map<String, String>) {
+    fun update(tableName: String, row: Map<String, String>, clientTriggered: Boolean) {
         val table = getTableOrNull(tableName) ?: return
-        val changed = table.update(row)
+        val changed = table.update(row, clientTriggered)
         if (changed)  {
             val uid = row["uid"] ?: ""
-            val event = EventHandlerIF.Event(EventHandlerIF.EventType.DATA_EVENT,
-                "update", uid, table.record.item)
-            eventListener?.handleEvent(event)
+            EventQueue.append(type = EventType.DATA_EVENT,
+                name = "update", uid = uid, sourceItem = table.record.item)
         }
     }
 
@@ -135,9 +141,8 @@ class DataBase private constructor() {
         val table = getTableOrNull(tableName) ?: return
         val changed = table.delete(uid)
         if (changed)  {
-            val event = EventHandlerIF.Event(EventHandlerIF.EventType.DATA_EVENT,
-                "delete", uid, table.record.item)
-            eventListener?.handleEvent(event)
+            EventQueue.append(type = EventType.DATA_EVENT,
+                name = "delete", uid = uid, sourceItem = table.record.item)
         }
     }
 
@@ -149,9 +154,8 @@ class DataBase private constructor() {
         val changed = table.merge(row)
         if (changed)  {
             val uid = row["uid"] ?: ""
-            val event = EventHandlerIF.Event(EventHandlerIF.EventType.DATA_EVENT,
-                "merge", uid, table.record.item)
-            eventListener?.handleEvent(event)
+            EventQueue.append(type = EventType.DATA_EVENT,
+                name = "merge", uid = uid, sourceItem = table.record.item)
         }
     }
 
@@ -179,7 +183,7 @@ class DataBase private constructor() {
      * exists for the ".tables" configuration item, return null.
      */
     fun getTableOrNull(tableName: String): Table? {
-        val recordItem = Config.getInstance().getItem(".tables.$tableName")
+        val recordItem = Config.singleton().getItem(".tables.$tableName")
         if (!recordItem.isValid()) {
             return null
         }
@@ -192,9 +196,8 @@ class DataBase private constructor() {
     fun notifyChange(uid: String, modification: String, table: Table) {
         logger.log(LoggerSeverity.DEBUG, "DataBase.notifyChange()",
             modification + " in " + table.record.item.name())
-        val event = EventHandlerIF.Event(EventHandlerIF.EventType.DATA_EVENT,
-            modification, uid, table.record.item)
-        eventListener?.handleEvent(event)
+        EventQueue.append(type = EventType.DATA_EVENT,
+            name = modification, uid = uid, sourceItem = table.record.item)
     }
 
     /**
@@ -205,11 +208,9 @@ class DataBase private constructor() {
     fun mergeTable(tableName: String, csv: String) : Boolean {
         val table = getTableOrNull(tableName) ?: return false
         val changed = table.mergeTable(csv)
-        if (changed)  {
-            val event = EventHandlerIF.Event(
-                EventHandlerIF.EventType.DATA_EVENT, "merge", "", table.record.item)
-            eventListener?.handleEvent(event)
-        }
+        if (changed)
+            EventQueue.append(type = EventType.DATA_EVENT,
+                name = "merge", sourceItem = table.record.item)
         return changed
     }
 
@@ -218,7 +219,7 @@ class DataBase private constructor() {
      * with the given uid or the uid is null.
      */
     internal fun findByUuid(uuid: String?): MutableMap<String, String> {
-        _tableOfFindBy = tables[Indices.getInstance().getTableForUuid(uuid ?: "?uuid?")] ?: return mutableMapOf()
+        _tableOfFindBy = tables[Indices.singleton().getTableForUuid(uuid ?: "?uuid?")] ?: return mutableMapOf()
         return _tableOfFindBy.selectByUuid(uuid)
     }
 
@@ -227,7 +228,7 @@ class DataBase private constructor() {
      * with the given uid or the uid is null.
      */
     fun findByUid(uid: String?): MutableMap<String, String> {
-        _tableOfFindBy = tables[Indices.getInstance().getTableForUid(uid ?: "?uid?")] ?: return mutableMapOf()
+        _tableOfFindBy = tables[Indices.singleton().getTableForUid(uid ?: "?uid?")] ?: return mutableMapOf()
         return _tableOfFindBy.selectByUid(uid)
     }
 
@@ -258,7 +259,15 @@ class DataBase private constructor() {
         val table = tables[tableName] ?: return mutableListOf()
         val rowsList = table.select(where, maxRows, sorting)
         return if (sorting.isEmpty()) rowsList
-            else Table.sortRows(sorting, rowsList, table.record.item)
+        else Table.sortRows(sorting, rowsList, table.record.item)
+    }
+
+    /**
+     * Select a set of tableRows applying the selector and sorting. Set the selector to null to get all rows.
+     */
+    fun getRecords(tableName: String): MutableMap<String, Map<String, Any>> {
+        val table = tables[tableName] ?: return mutableMapOf()
+        return table.records
     }
 
     /**

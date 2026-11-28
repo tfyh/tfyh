@@ -71,7 +71,7 @@ class ListHandlerKernel(
      * filter for duplicates, only return the first of multiple, table must be sorted for that column
      */
     private var firstOfBlock = ""
-    private val i18n = I18n.getInstance()
+    private val i18n = I18n.singleton()
 
     /**
      * Build a list set based on the definition provided in the csv file at "../Config/lists/$set". Use the list with
@@ -111,9 +111,9 @@ class ListHandlerKernel(
         }
 
         // Parse the current list's definition
-        val logger = Config.getInstance().logger
+        val logger = Config.singleton().logger
         val currentListDefinition = listDefinitions.getOrNull(currentListIndex) ?: mutableMapOf()
-        val config = Config.getInstance()
+        val config = Config.singleton()
         if (currentListDefinition.isNotEmpty()) {
             tableName = currentListDefinition["table"] ?: ""
             recordItem = config.getItem(".tables.$tableName")
@@ -146,7 +146,7 @@ class ListHandlerKernel(
      * Parse the list set configuration
      */
     private fun readSet(set: String): List<MutableMap<String, String>> {
-        val setItem = Config.getInstance().getItem(".lists.$set")
+        val setItem = Config.singleton().getItem(".lists.$set")
         val listDefinitions = listOf<MutableMap<String, String>>()
         for (listItem in setItem.getChildren()) {
             val listDefinition = mutableMapOf<String, String>()
@@ -238,7 +238,7 @@ class ListHandlerKernel(
 
         // assemble the selector-statement and read data
         val selector = buildDatabaseRequest(of, ofv)
-        val dbc = DataBase.getInstance()
+        val dbc = DataBase.singleton()
         val rows = dbc.select(tableName, selector, mxr, osl)
 
         // check the firstOfBlock pivoting filter
@@ -286,7 +286,7 @@ class ListHandlerKernel(
      */
     fun getRows(format: String, oSortsList: String = "", oFilter: String = "", oFValue: String = "",
                 maxRows: Int = -1): MutableList<Map<String, String>> {
-        val config = Config.getInstance()
+        val config = Config.singleton()
         val rowsSql = getRowsSql(oSortsList, oFilter, oFValue, maxRows)
         if (rowsSql.isEmpty())
             return mutableListOf()

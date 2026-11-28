@@ -38,7 +38,7 @@ fun dateTimeInput(formField: FormField): Pane {
         formField.preset = formField.entered.value
     if (formField.preset.isEmpty())
         formField.presetWithString(NoZoneDateTime.nowAsString())
-    val presetLocalDate = Formatter.format(NoZoneDateTime(formField.preset), ParserName.DATE, Config.getInstance().language())
+    val presetLocalDate = Formatter.format(NoZoneDateTime(formField.preset), ParserName.DATE, Config.singleton().language())
     val presetLocalTime = formField.preset.substring(11,16)
     val fieldWidthPx = formField.parentForm.getFieldWidth(formField.columnsSpan)
     val dateWidthPx = fieldWidthPx.toDouble() / 2

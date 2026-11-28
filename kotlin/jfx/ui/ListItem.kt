@@ -19,14 +19,10 @@ import javafx.scene.Cursor
 import javafx.scene.image.Image
 import javafx.scene.image.ImageView
 import javafx.scene.input.MouseButton
-import javafx.scene.layout.Background
-import javafx.scene.layout.BackgroundFill
-import javafx.scene.layout.CornerRadii
-import javafx.scene.layout.HBox
-import javafx.scene.layout.Pane
+import javafx.scene.layout.*
 import javafx.scene.paint.Paint
-import org.tfyh.control.EventHandlerIF
-import org.tfyh.data.Config
+import org.tfyh.control.EventQueue
+import org.tfyh.control.EventType
 import org.tfyh.data.Item
 import org.tfyh.jfx.design.AppColours
 import org.tfyh.jfx.design.AppDimensions
@@ -37,10 +33,10 @@ data class ListItem (
     val icon: Image,
     val text: String,
     val providedByItem: Item,
-    val eventHandler: EventHandlerIF,
     val evenRow: Boolean = false,
     val headerRow: Boolean = false,
-    var visible: Boolean = true
+    var visible: Boolean = true,
+    val endIcon: Image
 ) {
 
     fun build(): Pane {
@@ -58,14 +54,19 @@ data class ListItem (
                 AppColours.backgroundTransparent()
         val border = if (headerRow) AppColours.borderSolid(AppDimensions.SMALL_SPACING, "FFFFFFFF") else AppColours.borderNone()
         if (visible) {
-            val clickEventTemplate = EventHandlerIF.Event(EventHandlerIF.EventType.UI_EVENT, "doubleClick", uid, providedByItem)
             val imageView = ImageView(icon).apply {
+                fitWidth = 24.0 * ViewBuilder.fontZoom
+                isPreserveRatio = true
+            }
+            val spacer = Region()
+            HBox.setHgrow(spacer, Priority.ALWAYS)
+            val endImageView = ImageView(endIcon).apply {
                 fitWidth = 24.0 * ViewBuilder.fontZoom
                 isPreserveRatio = true
             }
             val appLabel = if (headerRow) appLabel(text, providedByItem, AppFonts.h3, AppColours.text_h1_h3)
                             else appLabel(text, providedByItem, AppFonts.p)
-            val listItem = HBox(AppDimensions.REGULAR_SPACING, imageView, appLabel).apply {
+            val listItem = HBox(AppDimensions.REGULAR_SPACING, imageView, appLabel, spacer, endImageView).apply {
                 background = backgroundDefault
                 this.border = border
                 onMouseEntered = { background = AppColours.background(AppColours.background_form_input_hover) }
@@ -73,7 +74,8 @@ data class ListItem (
                 if (headerRow)
                     onMouseClicked = { event ->
                         if (event.button.equals(MouseButton.PRIMARY)) {
-                            eventHandler.handleEvent(clickEventTemplate.clone(name = "collapse"))
+                            EventQueue.append(type = EventType.UI_EVENT,
+                                name = "collapse", uid = uid, sourceItem = providedByItem)
                         }
                     }
                 else
@@ -89,7 +91,8 @@ data class ListItem (
                             else ""
                         }
                         if (name.isNotEmpty())
-                            eventHandler.handleEvent(clickEventTemplate.clone(name = name))
+                            EventQueue.append(type = EventType.UI_EVENT,
+                                name = name, uid = uid, sourceItem = providedByItem)
                     }
                 cursor = Cursor.HAND
                 padding =

@@ -57,7 +57,7 @@ fun textAutoCompleteInput(formField: FormField, allowFreeText: Boolean = true): 
     }
 
     return VBox(appLabel(formField.label, formField.item), input).apply {
-        if (Config.getInstance().debug)
+        if (Config.singleton().debug)
             background = AppColours.backgroundTest()
     }
 }

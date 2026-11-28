@@ -30,7 +30,7 @@ object Validator {
      * not in their sequence.
      */
     private fun diffArrays(a: Map<String, Any>, b: Map<String, Any>): String {
-        val i18n = I18n.getInstance()
+        val i18n = I18n.singleton()
         var diff = ""
         var keysChecked = emptyArray<String>()
         for (key in a.keys) {
@@ -55,7 +55,7 @@ object Validator {
      * Create a difference statement for two values.
      */
     private fun diffSingle(a: Any, b: Any): String {
-        val i18n = I18n.getInstance()
+        val i18n = I18n.singleton()
         var diff = ""
 
         when (a) {
@@ -118,7 +118,7 @@ object Validator {
         if (!Parser.isMatchingNative(value, type.parser())) {
             addFinding(13,
                 Formatter.format(value, Parser.nativeToParser(value),
-                    Config.getInstance().language()),
+                    Config.singleton().language()),
                 type.parser().name)
             return false
         }
@@ -220,7 +220,7 @@ object Validator {
         }
 
         // adjust value to not exceed the limits and return it
-        val language = Config.getInstance().language()
+        val language = Config.singleton().language()
         if (undergoes) {
             addFinding(10,
                 Formatter.format(value, type.parser(), language),
@@ -266,7 +266,7 @@ object Validator {
      *         were found.
      */
     private fun checkPassword(pwd: String) {
-        val i18n = I18n.getInstance()
+        val i18n = I18n.singleton()
         if (pwd.length < 8)
             addFinding(6, i18n.t("FWl90i|The password must be at ..."))
         val regexNum = Regex("[0-9]+")
@@ -316,7 +316,7 @@ object Validator {
     // TODO not tested.
     private fun checkIBAN (iban: String, strict: Boolean = false)
     {
-        val i18n = I18n.getInstance()
+        val i18n = I18n.singleton()
         if (strict && iban.uppercase().substring(0, 2) != iban.substring(0, 2)) {
             addFinding(6, i18n.t("x3HFjo|The IBAN must start with..."))
             return
@@ -368,7 +368,7 @@ object Validator {
     {
         val alpha = "_abcdefghijklmnopqrstuvwxyz"
         val alNum = "_abcdefghijklmnopqrstuvwxyz0123456789"
-        val i18n = I18n.getInstance()
+        val i18n = I18n.singleton()
         if (identifier.isEmpty()) {
             addFinding(6, i18n.t("HE2ICg|Empty identifier"))
             return

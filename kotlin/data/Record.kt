@@ -58,7 +58,7 @@ class Record (internal val item: Item) {
         }
 
         fun copyCommonFields() {
-            val config = Config.getInstance()
+            val config = Config.singleton()
             // read fields
             val tablesRoot = config.getItem(".tables")
             for (recordItem in tablesRoot.getChildren()) {
@@ -68,7 +68,7 @@ class Record (internal val item: Item) {
                 for (fieldItem in recordItem.getChildren()) {
                     if (fieldItem.name().startsWith("_")) {
                         if (!tablesRoot.hasChild(fieldItem.name()))
-                            Config.getInstance().logger.log(
+                            Config.singleton().logger.log(
                                 LoggerSeverity.ERROR,
                                 "Record->readTables()",
                                 "The common field set is missing: " + fieldItem.name()
@@ -109,8 +109,8 @@ class Record (internal val item: Item) {
          * Parse a record as strings (a String map) into a record of native values.
          */
         fun parseRow(row: MutableMap<String, String>, tableName: String,
-                     language: Language = Config.getInstance().language()): Map<String, Any> {
-            val item = Config.getInstance().getItem(".tables.$tableName")
+                     language: Language = Config.singleton().language()): Map<String, Any> {
+            val item = Config.singleton().getItem(".tables.$tableName")
             val record = Record(item)  // temporary object
             record.parse(row, language)
             return record.values() // may be by reference, because $record is linked to nothing
@@ -130,10 +130,10 @@ class Record (internal val item: Item) {
      * session user's id in it (uuid or user_id).
      */
     private fun isOwn(): Boolean {
-        val config = Config.getInstance()
+        val config = Config.singleton()
         val userTableName = config.getItem(".framework.users.user_table_name").valueStr()
         val userIdFieldName = config.getItem(".framework.users.user_id_field_name").valueStr()
-        val user = User.getInstance()
+        val user = User.singleton()
         val userUuid = user.uuid()
         val userShortUuid = userUuid.substring(0, 11)
         val userId = user.userId()
@@ -174,8 +174,8 @@ class Record (internal val item: Item) {
     private fun setPermissions() {
         val writeForbiddenForUser = listOf("role", "user_id", "workflows", "concessions")
         val readForbiddenForOwn = listOf("uuid")
-        val user = User.getInstance()
-        val config = Config.getInstance()
+        val user = User.singleton()
+        val config = Config.singleton()
         val userTableName = config.getItem(".framework.users.user_table_name").valueStr()
         val isUserTable = item.name() == userTableName
         for (childItem in item.children) {
@@ -325,8 +325,8 @@ class Record (internal val item: Item) {
      */
     fun valueToDisplay(column: Item, language: Language): String {
         if (!column.isValid()) return "?invalidColumn?"
-        val i18n = I18n.getInstance()
-        val config = Config.getInstance()
+        val i18n = I18n.singleton()
+        val config = Config.singleton()
         val columnName = column.name()
         val value = this.value(columnName)
         val type = column.type()
@@ -341,7 +341,7 @@ class Record (internal val item: Item) {
                 valueToDisplay = Formatter.microTimeToString(value, language)
         } else if (reference.isNotEmpty()) {
             val elements = value as? MutableList<*> ?: mutableListOf(value)
-            val indices = Indices.getInstance()
+            val indices = Indices.singleton()
             val userIdFieldName = config.getItem(".framework.users.user_id_field_name").valueStr()
             for (element in elements) {
                 valueToDisplay += ", "
@@ -466,7 +466,7 @@ class Record (internal val item: Item) {
                 recordTemplate = currentTemplate
         }
         recordTemplate = recordTemplate.replace(" // ", "\n")
-        val language = Config.getInstance().language()
+        val language = Config.singleton().language()
         for (child in item.getChildren()) {
             val token = "{#" + child.name() + "#}"
             if (recordTemplate.contains(token)) {

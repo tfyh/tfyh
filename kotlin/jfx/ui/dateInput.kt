@@ -31,7 +31,7 @@ fun dateInput(formField: FormField): Pane {
 
     if (formField.preset == "")
         formField.presetWithString(NoZoneDateTime.nowAsString().substring(0,10))
-    val presetLocalDate = Formatter.format(NoZoneDateTime(formField.preset), ParserName.DATE, Config.getInstance().language())
+    val presetLocalDate = Formatter.format(NoZoneDateTime(formField.preset), ParserName.DATE, Config.singleton().language())
 
     val isImmutable = ((formField.modifierChar == "!") || formField.modifierChar == "~")
     val dateInput = DatePicker()
