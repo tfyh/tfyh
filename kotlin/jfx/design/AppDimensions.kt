@@ -19,6 +19,6 @@ object AppDimensions {
     const val SMALL_SPACING = 3.0
     const val REGULAR_SPACING = 12.0
     const val LARGE_SPACING = 20.0
-    const val TEXT_FIELD_HEIGHT = 16.0
-    const val PICKER_SIZE = TEXT_FIELD_HEIGHT * 10
+    const val P_FONT_SIZE = 14.0
+    const val PICKER_SIZE = P_FONT_SIZE * 12
 }

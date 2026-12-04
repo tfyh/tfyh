@@ -20,6 +20,7 @@ import javafx.scene.layout.*
 import org.tfyh.data.Config
 import org.tfyh.data.Type
 import org.tfyh.jfx.design.AppColours
+import org.tfyh.jfx.design.AppFonts
 
 fun textAnyInput(
     formField: FormField
@@ -32,7 +33,7 @@ fun textAnyInput(
     formField.initialiseTextInputControl(entryField)
 
     return VBox(
-        appLabel(formField.label, formField.item), entryField
+        AppLabel(formField.label, formField.item, AppFonts.small.size), entryField
     ).apply {
         if (Config.singleton().debug)
             background = AppColours.backgroundTest()

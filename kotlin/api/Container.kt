@@ -21,6 +21,7 @@ import org.tfyh.control.LoggerSeverity
 import org.tfyh.data.Codec
 import org.tfyh.control.EventQueue
 import org.tfyh.control.EventType
+import org.tfyh.control.PM
 import org.tfyh.util.I18n
 
 /**
@@ -222,6 +223,8 @@ class Container private constructor() {
      */
     fun processResponse (response: String) {
 
+        val timestamp = PM.start("Container.processResponse()")
+        val timestamp1 = PM.start("Container.processResponse() receive")
         // Handle API compatibility, container id and too few header parts errors
         val plain = Codec.apiDecode(response)
         val plainParts = plain.split(";")
@@ -240,9 +243,13 @@ class Container private constructor() {
             apiHandler.setLastContainerResult(cParsingResult.result)
             cParsingError += cParsingResult.result.message + ". Container response: " + plainShort
             setFailedAndRemoveAllTransactions()
+            timestamp1?.end()
+            timestamp?.end()
             return
         }
+        timestamp1?.end()
 
+        val timestamp2 = PM.start("Container.processResponse() parse")
         // handle server provided result code error
         cResultMessage = plainParts[3]
         try {
@@ -269,6 +276,8 @@ class Container private constructor() {
                     EventQueue.append(type = EventType.API_EVENT,
                         name = "login", message = previousErrors)
                 }
+                timestamp2?.end()
+                timestamp?.end()
                 return
             }
         } catch (_: NumberFormatException) {
@@ -277,9 +286,11 @@ class Container private constructor() {
             cParsingError += ResultType.SYNTAX_ERROR.result.message + plainShort
             setFailedAndRemoveAllTransactions()
             EventQueue.append(type = EventType.API_EVENT, name = "containerFailed")
+            timestamp2?.end()
+            timestamp?.end()
             return
         }
-
+        timestamp2?.end()
         // split transaction responses within container.
         val txcHeaderLength = plainParts[0].length + plainParts[1].length + plainParts[2].length + plainParts[3].length + 4
         val txcBody = if (plain.length < txcHeaderLength) "" else plain.substring(txcHeaderLength)
@@ -289,6 +300,7 @@ class Container private constructor() {
             apiHandler.setLastContainerResult(ResultType.EMPTY_RESPONSE_CONTAINER.result)
             cParsingError += ResultType.EMPTY_RESPONSE_CONTAINER.result.message
             setFailedAndRemoveAllTransactions()
+            timestamp?.end()
             return
         }
 
@@ -298,6 +310,7 @@ class Container private constructor() {
         for (i in txResponsesAsList.indices) {
             if (txResponsesAsList[i].isNotEmpty()) {
                 val tx = transactions[i]
+                val timestamp3 = PM.start("Container.processResponse() process $i: ${tx.type} - ${tx.tableName}")
                 // the result code may already have been set by a container error
                 if (tx.resultCode > 40)
                     tx.handleError()
@@ -312,8 +325,10 @@ class Container private constructor() {
                     }
                 }
                 apiHandler.removeTxFromPending(tx)
+                timestamp3?.end()
             }
         }
+        timestamp?.end()
         // remove all transactions from the container. If a transaction was not contained in the response
         // and therefore not processed, it stays in the queue and will be retransmitted. Duplicate
         // sending will do no harm: updates and deletes anyway and inserts will fail due to SQL uniqueness of

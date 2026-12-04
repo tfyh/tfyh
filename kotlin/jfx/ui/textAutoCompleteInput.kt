@@ -45,7 +45,6 @@ fun textAutoCompleteInput(formField: FormField, allowFreeText: Boolean = true): 
                 override fun toString(`object`: String?): String? { return `object` }
                 override fun fromString(string: String?): String? { return string }
             }
-            style = AppFonts.pStyle
         }
     if (formField.options.isEmpty())
         formField.readOptions()
@@ -56,7 +55,7 @@ fun textAutoCompleteInput(formField: FormField, allowFreeText: Boolean = true): 
         }
     }
 
-    return VBox(appLabel(formField.label, formField.item), input).apply {
+    return VBox(AppLabel(formField.label, formField.item, AppFonts.small.size), input).apply {
         if (Config.singleton().debug)
             background = AppColours.backgroundTest()
     }

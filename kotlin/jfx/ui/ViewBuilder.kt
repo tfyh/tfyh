@@ -46,6 +46,7 @@ class ViewBuilder private constructor(): Builder<Pane?>, EventHandlerIF {
         LOGIN_PROMPT (promptSizing, dialogInsets, true),
         FORM (modalSizing, modalInsets, false),
         STATISTICS (modalSizing, modalInsets, false),
+        LISTS (modalSizing, modalInsets, false),
         MESSAGE (dialogSizing, dialogInsets, true),
         SUGGEST_TEXT (promptSizing, dialogInsets, false);
 
@@ -85,18 +86,18 @@ class ViewBuilder private constructor(): Builder<Pane?>, EventHandlerIF {
 
     private var layoutRoot: Sector? = null
 
-    private var loginStage: Stage = Stage()
-    private var formStage: Stage = Stage()
-    private var statisticsStage: Stage = Stage()
-    private var messageStage: Stage = Stage()
-    private var suggestTextStage: Stage = Stage()
+    private var loginStage: Stage = Stage().apply { isResizable = false }
+    private var formStage: Stage = Stage().apply { isResizable = true }
+    private var statisticsStage: Stage = Stage().apply { isResizable = false }
+    private var messageStage: Stage = Stage().apply { isResizable = false }
+    private var suggestTextStage: Stage = Stage().apply { isResizable = true }
 
     /**
      * Bringing the modal back to front in stagesToFron() does remove the selection popup of autocompletion fields.
      * Set modalPopupActive to true to disable the modal's toFront() call
      */
     var modalPopupActive = false
-    private lateinit var primaryStage : Stage
+    lateinit var primaryStage : Stage
 
     fun init(uiProviderFactory: UIProviderFactoryIF, primaryStage: Stage, width: Int, height: Int) {
         this.uiProviderFactory = uiProviderFactory
@@ -155,6 +156,7 @@ class ViewBuilder private constructor(): Builder<Pane?>, EventHandlerIF {
         val modalStage = when (type) {
             StageType.LOGIN_PROMPT -> loginStage
             StageType.FORM -> formStage
+            StageType.LISTS,
             StageType.STATISTICS -> statisticsStage
             StageType.MESSAGE -> messageStage
             StageType.SUGGEST_TEXT -> suggestTextStage
@@ -191,7 +193,8 @@ class ViewBuilder private constructor(): Builder<Pane?>, EventHandlerIF {
             when (type) {
                 StageType.LOGIN_PROMPT -> loginStage.hide()
                 StageType.FORM -> formStage.hide()
-                StageType.STATISTICS -> statisticsStage.hide()
+                StageType.STATISTICS,
+                StageType.LISTS -> statisticsStage.hide()
                 StageType.MESSAGE -> messageStage.hide()
                 StageType.SUGGEST_TEXT -> suggestTextStage.hide()
             }

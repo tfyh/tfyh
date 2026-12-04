@@ -19,6 +19,7 @@ import javafx.scene.layout.HBox
 import javafx.scene.layout.Pane
 import javafx.scene.layout.VBox
 import org.tfyh.control.Event
+import org.tfyh.control.PM
 import org.tfyh.data.*
 import org.tfyh.jfx.design.AppColours
 import org.tfyh.jfx.design.AppDimensions
@@ -26,7 +27,7 @@ import org.tfyh.jfx.design.AppFonts
 import org.tfyh.util.Language
 
 class Form(
-    private val _recordItem: Item,
+    override val item: Item,
     private val formDefinition: String = "",
     val dimensions: ViewBuilder.Dimensions,
     private val onSubmit: () -> Unit,
@@ -53,10 +54,10 @@ class Form(
         fsId = Ids.generateUid(4)
         // hierarchy of form definitions: 1. explicitly provided, 2.
         // part of the record's properties, 3. auto-generated from the record's properties.
-        val recordToEdit = Record(this._recordItem)
+        val recordToEdit = Record(this.item)
         var formDefinitionToUse =
             this.formDefinition.ifEmpty {
-                this._recordItem.recordEditForm().ifEmpty {
+                this.item.recordEditForm().ifEmpty {
                     recordToEdit.defaultEditForm()
                 }
             }
@@ -117,8 +118,8 @@ class Form(
                         // create the FormField for the input
                         if (inputFieldName.isNotEmpty())
                             this.inputFields[inputFieldName] =
-                                if (_recordItem.hasChild(dataFieldName))
-                                    FormField(this,_recordItem, modifierChar,dataFieldName,
+                                if (item.hasChild(dataFieldName))
+                                    FormField(this,item, modifierChar,dataFieldName,
                                         label, useRowTag, i, listPosition, onSubmit, formColumnsSpan)
                                 else
                                     FormField(this,formFieldsBranchItem, modifierChar, inputFieldName,
@@ -130,10 +131,10 @@ class Form(
                                     virtualName, useRowTag, i, 0,{ }, formColumnsSpan)
                         }
                         // for split list input fields: create the FormField for the joined field, if not yet existing
-                        if ((listPosition > 0) && (_recordItem.hasChild(dataFieldName))
+                        if ((listPosition > 0) && (item.hasChild(dataFieldName))
                                 && (this.inputFields[dataFieldName] == null))
                             this.inputFields[dataFieldName] = FormField(
-                                this, _recordItem, "", dataFieldName,
+                                this, item, "", dataFieldName,
                                 label, "", i, -1, onSubmit, formColumnsSpan
                             )
                         c++
@@ -157,7 +158,7 @@ class Form(
     /**
      * Convenience shortcut to check whether the form was initialised with a valid configuration
      */
-    fun isValid() = this._recordItem.isValid()
+    fun isValid() = this.item.isValid()
 
     /**
      * the form input field gathered focus. Notify the previous one about its focus losing.
@@ -186,14 +187,15 @@ class Form(
      * compose the form based on the field set.
      */
     override fun build (): Pane {
+        val timestamp = PM.start("Form.build() $this")
         // set headline and error message
         val headline = HBox(0.0,
-            appLabel(formHeadline.ifEmpty { _recordItem.label() }, Config.singleton().invalidItem, AppFonts.h3))
+            AppLabel(formHeadline.ifEmpty { item.label() }, Config.singleton().invalidItem, AppFonts.h3.size))
         formRows.clear()
         formRows.add(headline)
         if (previousErrors.isNotEmpty())
-        formRows.add(HBox(appLabel(previousErrors, Config.singleton().invalidItem,
-            textColor = AppColours.all_form_input_invalid)))
+        formRows.add(HBox(AppLabel(previousErrors, Config.singleton().invalidItem,
+            textColour = AppColours.all_form_input_invalid)))
         // build form
         val inputNames = inputFields.keys.toList()
         var index = 0
@@ -230,13 +232,15 @@ class Form(
                 }
             }
         }
-        return VBox(AppDimensions.REGULAR_SPACING, *formRows.toTypedArray()).apply {
+        val formBox = VBox(AppDimensions.REGULAR_SPACING, *formRows.toTypedArray()).apply {
             onKeyPressed = {
                 key -> if (key.code == KeyCode.ENTER)
                     onSubmit()
             }
             prefWidth = widthPx.toDouble()
         }
+        timestamp?.end()
+        return formBox
     }
 
     /**
@@ -246,18 +250,21 @@ class Form(
      * @return true, if the validation confirms changes of data
      */
     fun validate(event: Event, redoFunction: (event: Event) -> Unit): Boolean {
+        val timestamp = PM.start("Form.validate() $this")
         this.formErrors = ""
         var anyChange = false
         for (fieldName in inputFields.keys) {
             val f = inputFields[fieldName]
             if (f != null) {
                 anyChange = f.validate() || anyChange
-                formErrors += f.findings
+                if (f.findings.isNotEmpty())
+                    formErrors += f.label + ": " + f.findings + "\n"
                 // the change is propagated to the listField. List element fields shall never
                 // record a change at all.
                 if (f.listPosition > 0) f.changed = false
             }
         }
+        timestamp?.end()
         if (formErrors.isEmpty())
                 return anyChange
         previousErrors = formErrors
@@ -294,9 +301,9 @@ class Form(
         // execute the change in the database. The DataBase class will handle the API interface (write through mode)
         val db = DataBase.singleton()
         if (isInsert)
-            db.insert(_recordItem.name(), record, true)
+            db.insert(item.name(), record, true)
         else  // There is no delete option. Cancelling will keep the record as cancelled, not delete it.
-            db.update(_recordItem.name(), record, true)
+            db.update(item.name(), record, true)
     }
 
 }

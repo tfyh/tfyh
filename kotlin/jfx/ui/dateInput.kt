@@ -16,32 +16,42 @@ package org.tfyh.jfx.ui
 
 import javafx.scene.control.DatePicker
 import javafx.scene.control.TextField
-import javafx.scene.layout.Pane
-import javafx.scene.layout.VBox
+import javafx.scene.layout.HBox
 import org.tfyh.data.Config
 import org.tfyh.data.Formatter
 import org.tfyh.data.NoZoneDateTime
 import org.tfyh.data.ParserName
+import org.tfyh.jfx.design.AppFonts
 
 /**
  * In order to be able to use the standard DateTimePicker, the date-time-value is a localDateTime instead of the
  * NoZoneDateTime used in the tfyh-package.
  */
-fun dateInput(formField: FormField): Pane {
+class DateInput(formField: FormField): HBox() {
 
-    if (formField.preset == "")
-        formField.presetWithString(NoZoneDateTime.nowAsString().substring(0,10))
-    val presetLocalDate = Formatter.format(NoZoneDateTime(formField.preset), ParserName.DATE, Config.singleton().language())
+    val presetLocalDate = Formatter.format(NoZoneDateTime(formField.preset),
+        ParserName.DATE, Config.singleton().language())
 
     val isImmutable = ((formField.modifierChar == "!") || formField.modifierChar == "~")
     val dateInput = DatePicker()
-    val dateInputTextField = if (isImmutable) TextField() else dateInput.editor
+    val dateInputTextField: TextField = if (isImmutable) TextField() else dateInput.editor
 
-    formField.initialiseTextInputControl(dateInputTextField)
-    dateInputTextField.text = presetLocalDate
-    dateInput.onAction = {
-        formField.entered.value = dateInput.value.toString()
+    init {
+        if (formField.preset == "")
+            formField.presetWithString(NoZoneDateTime.nowAsString().substring(0,10))
+        formField.initialiseTextInputControl(dateInputTextField)
+        dateInputTextField.text = presetLocalDate
+        dateInput.onAction = {
+            formField.entered.value = dateInputString()
+        }
+        dateInput.focusedProperty().addListener { _, _, focused ->
+            if (!focused)
+                formField.entered.value = dateInputString()
+        }
+        this.children.add(AppLabel(formField.label, formField.item, AppFonts.small.size))
+        this.children.add(dateInput)
     }
 
-    return VBox(appLabel(formField.label, formField.item), dateInput)
+    fun dateInputString() =
+        dateInput.value?.toString() ?: presetLocalDate
 }

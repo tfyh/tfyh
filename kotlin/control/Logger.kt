@@ -25,18 +25,26 @@ class Logger(
 
     companion object {
         const val CACHE_PATH = "Log"
+        const val INDENT = "...:...:...:...!...:...:...:...!"
     }
 
     private val logFileSize = 1048576
     private var log: MutableList<String> = mutableListOf()
 
-    fun log(severity: LoggerSeverity, caller: String, message: String) {
+    fun log(severity: LoggerSeverity, caller: String, message: String, level: Int = 0) {
         if (severity == LoggerSeverity.DEBUG && !Config.singleton().debug)
             return
         val now = Clock.System.now()
-        val logLine = Formatter.format(now, ParserName.DATETIME, Language.EN) +
+        val logLine = if (severity == LoggerSeverity.PERFORMANCE) {
+            if (level < 32)
+                INDENT.substring(0, level) + "$caller: $message"
+            else
+                "$INDENT$caller: $message"
+        } else
+            Formatter.format(now, ParserName.DATETIME, Language.EN) +
                 "- $severity by $caller: $message"
-        println(logLine)
+        if (severity != LoggerSeverity.PERFORMANCE)
+                println(logLine)
         log += logLine
 
         val localCache = Config.singleton().getLocalCache() ?: return
@@ -46,6 +54,13 @@ class Logger(
             localCache.setItem("$CACHE_PATH/$logName", logLine)
         } else
             localCache.setItem("$CACHE_PATH/$logName", logStored + "\n" + logLine)
+    }
+
+    fun getCurrentLog(): String {
+        val builder = StringBuilder()
+        for (line in log)
+            builder.append(line).append("\n")
+        return builder.toString()
     }
 
     override fun toString() = logName

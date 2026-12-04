@@ -14,6 +14,7 @@
 
 package org.tfyh.data
 
+import org.tfyh.control.PM
 import org.tfyh.util.I18n
 import org.tfyh.util.User
 
@@ -158,6 +159,8 @@ class Indices private constructor() {
         val userRole = User.singleton().role()
         if (userRole == Config.singleton().getItem(".framework.users.anonymous_role").valueStr())
             return "No index built for anonymous user."
+
+        val timestamp = PM.start("Indices.addTable() " + recordItem.name())
         val record = Record(recordItem)
         val db = DataBase.singleton()
         val rows = db.select(tableName)
@@ -172,6 +175,7 @@ class Indices private constructor() {
             warnings += add(uid, uuid, userId, tableName, name)
         }
         loaded[tableName] = true
+        timestamp?.end()
         return warnings
     }
 
@@ -196,8 +200,8 @@ class Indices private constructor() {
      * Set the index of names to uuids for a specific table. Access the result in this.name2uuid[tableName].
      * The Form uses this public access to the #addTable private function
      */
-    fun buildIndexOfNames(tableName: String) {
-        this.addTable(Config.singleton().getItem(".tables.$tableName"), true)
+    fun buildIndexOfNames(tableName: String, forced: Boolean) {
+        this.addTable(Config.singleton().getItem(".tables.$tableName"), forced)
     }
 
     /**

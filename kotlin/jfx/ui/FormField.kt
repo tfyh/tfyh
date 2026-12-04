@@ -124,7 +124,9 @@ data class FormField (
             font = if (boldface) AppFonts.b else AppFonts.p
             border = Border(if (boldface) AppColours.textNoBorderStroke() else AppColours.textBorderStroke())
             background = Background(AppColours.textBackgroundFill())
-            tooltip = Tooltip(item.description().ifEmpty { label })
+            tooltip = Tooltip(item.description().ifEmpty { label }).apply {
+                font = AppFonts.p
+            }
             if (disableEdit || boldface)
                 disableProperty().set(true)
             if (hidden)
@@ -165,7 +167,7 @@ data class FormField (
             // a table. The array is options[name] = uuid
             optionsTableName = valueReference.split(".")[0]
             val indices = Indices.singleton()
-            indices.buildIndexOfNames(optionsTableName)
+            indices.buildIndexOfNames(optionsTableName, false)
             val names = indices.getValidNames(optionsTableName)
             for (name in names.keys)
                 options[name] = names[name] ?: ""
@@ -347,20 +349,20 @@ data class FormField (
         parentInput = when (inputType) {
             FormFieldType.TEXT ->
                 when (type.parser()) {
-                    ParserName.DATE -> dateInput(this)
-                    ParserName.DATETIME -> dateTimeInput(this)
+                    ParserName.DATE -> DateInput(this)
+                    ParserName.DATETIME -> DateTimeInput(this)
                     else -> textAnyInput(this)
                 }
-            FormFieldType.DATE -> dateInput(this)
-            FormFieldType.DATETIME -> dateTimeInput(this)
+            FormFieldType.DATE -> DateInput(this)
+            FormFieldType.DATETIME -> DateTimeInput(this)
             FormFieldType.TEXTAREA -> textAreaInput(this)
             FormFieldType.SELECT -> textAutoCompleteInput(this, false)
             FormFieldType.AUTOSELECT -> textAutoCompleteInput(this)
             FormFieldType.SUBMIT ->  submitButton(label, onSubmit)
             FormFieldType.NONE -> Pane()
-            FormFieldType.CHECKBOX -> VBox(appLabel("TODO: checkbox", Config.singleton().invalidItem))
-            FormFieldType.TIME -> VBox(appLabel("TODO: time", Config.singleton().invalidItem))
-            FormFieldType.RADIO -> VBox(appLabel("TODO: radio button", Config.singleton().invalidItem))
+            FormFieldType.CHECKBOX -> VBox(AppLabel("TODO: checkbox", Config.singleton().invalidItem))
+            FormFieldType.TIME -> VBox(AppLabel("TODO: time", Config.singleton().invalidItem))
+            FormFieldType.RADIO -> VBox(AppLabel("TODO: radio button", Config.singleton().invalidItem))
         }.apply {
             prefWidth = formFieldWidth
             minWidth = formFieldWidth

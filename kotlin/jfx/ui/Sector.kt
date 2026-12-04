@@ -18,15 +18,21 @@ import javafx.geometry.Insets
 import javafx.scene.layout.*
 import org.tfyh.control.Event
 import org.tfyh.control.EventHandlerIF
+import org.tfyh.control.PM
 import org.tfyh.data.Config
 import org.tfyh.data.Item
 import org.tfyh.jfx.design.AppColours
 import org.tfyh.jfx.design.AppDimensions
 
 /**
- * The Sector may be understood as empty container carrying UI content provided by a UIProvider.
+ * The Sector may be understood as a rectangle on the screen carrying UI content provided by a UIProvider. The Sector
+ * itself is an empty Pane and provides the container for the uiProvider. It doesn't draw anything onto the screen.
+ * @param item the configuration item defining this sector
+ * @param uiProviderFactory the factory to get the ui provider from
+ * @param parent the parent Sector
  */
-class Sector(val item: Item, private val uiProviderFactory: UIProviderFactoryIF, val parent: Sector?): Pane(), EventHandlerIF {
+class Sector(val item: Item, private val uiProviderFactory: UIProviderFactoryIF,
+             val parent: Sector?): Pane(), EventHandlerIF {
 
     // read the configuration
     /**
@@ -49,21 +55,13 @@ class Sector(val item: Item, private val uiProviderFactory: UIProviderFactoryIF,
     private var h = 0
     private var x = 0
     private var y = 0
+    private val dimensions = ViewBuilder.Dimensions(400, 400)
 
     // mark whether the size is the min size and the sector has children
     private var isMinSize = false
 
-    private val dimensions = ViewBuilder.Dimensions(400, 400)
-    private var offsetX = x
-    private var offsetY = y
-
+    private lateinit var uiProvider: UIProviderIF
     private lateinit var pane: Pane
-    /**
-     * The ui interface content provider for this sector. Will only be needed if the sector is a leaf.
-     */
-    private val uiProvider: UIProviderIF? = uiProviderFactory.getProvider(
-        item.getChild("provider") ?: Config.singleton().invalidItem, dimensions, this)
-
     private val childSectors = mutableListOf<Sector>()
 
     fun getLayoutHierarchy(): String {
@@ -74,20 +72,13 @@ class Sector(val item: Item, private val uiProviderFactory: UIProviderFactoryIF,
     }
 
     private fun size() = if (horizontal) w else h
-
-    private fun setInternalDimensions() {
-        dimensions.widthPx = w
-        dimensions.heightPx = h
-        offsetX = x
-        offsetY = y
-    }
-
-    fun setDimensions(w: Int, h: Int, x: Int = 0, y: Int = 0) {
+    fun setDimensions(w: Int, h: Int) {
         this.w = w
         this.h = h
-        this.x = x
-        this.y = y
-        setInternalDimensions()
+        this.x = 0
+        this.y = 0
+        dimensions.widthPx = w
+        dimensions.heightPx = h
     }
 
     internal fun getHierarchy(): String {
@@ -117,13 +108,24 @@ class Sector(val item: Item, private val uiProviderFactory: UIProviderFactoryIF,
             }
         }
 
-        if (childSectors.isEmpty())
-            return listOf(HBox(uiProvider?.build() ?: appLabel(this.toString(), item)).apply {
+        if (childSectors.isEmpty()) {
+            uiProvider = uiProviderFactory.getProvider(
+                item.getChild("provider") ?: Config.singleton().invalidItem, dimensions, this)
+            val timestamp = PM.start("Sector.buildSector() $this (${uiProvider.item})")
+            val parentIsHorizontal = parent?.item?.getChild("horizontal")?.value() as Boolean? ?: false
+            // get the Pane for the provider with an orientation to allow for centre positioning
+            val leaf = if (parentIsHorizontal) HBox(uiProvider.build())
+                        else VBox(uiProvider.build())
+            leaf.apply {
                 border = sectorBorder
                 background = sectorBackground
                 setPrefSize(w.toDouble(), h.toDouble())
-            })
+            }
+            timestamp?.end()
+            return listOf(leaf)
+        }
 
+        val timeStamp = PM.start("Sector.buildSector() $this (branch)")
         // compute sizes of child sectors and trigger composition
         var sumMinSizes = 0.0
         var sumMinWeight = 0.0
@@ -166,18 +168,22 @@ class Sector(val item: Item, private val uiProviderFactory: UIProviderFactoryIF,
                 sector.y = y
                 sector.x = x + offset
                 offset += sector.w
+                sector.dimensions.widthPx = sector.w
+                sector.dimensions.heightPx = sector.h
             }
             else {
                 sector.w = w
                 sector.x = x
                 sector.y = y + offset
                 offset += sector.h
+                sector.dimensions.widthPx = sector.w
+                sector.dimensions.heightPx = sector.h
             }
-            sector.setInternalDimensions()
         }
 
         // drill down. Dimension of the child were already set.
         val panes = mutableListOf<Pane>()
+        timeStamp?.end()
         for (sector in childSectors)
              panes.add(sector.build())
         return panes
@@ -187,6 +193,7 @@ class Sector(val item: Item, private val uiProviderFactory: UIProviderFactoryIF,
      * build the sector.
      */
     fun build(): Pane {
+        val timestamp = PM.start("Sector.build() $this")
         pane = if (horizontal) HBox(0.0, *buildSector().toTypedArray())
                    else VBox(0.0, *buildSector().toTypedArray()).apply {
             setPrefSize(w.toDouble(), h.toDouble())
@@ -196,11 +203,12 @@ class Sector(val item: Item, private val uiProviderFactory: UIProviderFactoryIF,
                 onMouseClicked = { e ->
                     if (e.isControlDown)
                         ViewBuilder.singleton().show(ViewBuilder.StageType.MESSAGE,
-                            StyledText.toAnnotatedString(this@Sector.getHierarchy()))
+                            StyledText.toStyled(this@Sector.getHierarchy()))
                 }
             if (Config.singleton().debug)
                 border = AppColours.borderTest()
         }
+        timestamp?.end()
         return pane
     }
 
@@ -227,8 +235,12 @@ class Sector(val item: Item, private val uiProviderFactory: UIProviderFactoryIF,
      */
     override fun handleEvent(event: Event): Boolean {
         var isHandled = false
-        if (uiProvider is EventHandlerIF)
-            isHandled = uiProvider.handleEvent(event) || isHandled
+        if (this.childSectors.isEmpty()) {
+            // without childSectors the uiProvider is not initialised
+            val eventConsumer = uiProvider
+            if (eventConsumer is EventHandlerIF)
+                isHandled = eventConsumer.handleEvent(event)
+        }
         for (childSector in childSectors)
             isHandled = childSector.handleEvent(event) || isHandled
         return isHandled

@@ -70,10 +70,10 @@ object Findings {
     fun countWarnings() = warnings.size
     fun getFindings(includeWarnings: Boolean): String {
         var findingsStr = ""
-        for (error in errors) findingsStr += error + "\n"
+        for (error in errors) findingsStr += "\n" + error
         if (includeWarnings)
-            for (warning in warnings) findingsStr += warning + "\n"
-        return findingsStr
+            for (warning in warnings) findingsStr += "\n" + warning
+        return if (findingsStr.isEmpty()) "" else findingsStr.substring(1)
     }
 
 }

@@ -14,93 +14,122 @@
 
 package org.tfyh.jfx.ui
 
+import javafx.beans.property.SimpleBooleanProperty
+import javafx.beans.property.SimpleObjectProperty
 import javafx.geometry.Insets
-import javafx.scene.Cursor
 import javafx.scene.image.Image
 import javafx.scene.image.ImageView
 import javafx.scene.input.MouseButton
 import javafx.scene.layout.*
+import javafx.scene.paint.Color
 import javafx.scene.paint.Paint
 import org.tfyh.control.EventQueue
 import org.tfyh.control.EventType
+import org.tfyh.data.Config
 import org.tfyh.data.Item
 import org.tfyh.jfx.design.AppColours
 import org.tfyh.jfx.design.AppDimensions
+import org.tfyh.jfx.design.AppDrawables
 import org.tfyh.jfx.design.AppFonts
 
 data class ListItem (
     val uid: String,
-    val icon: Image,
-    val text: String,
+    val frontIcon: Image,
+    val initialText: String,
     val providedByItem: Item,
     val evenRow: Boolean = false,
     val headerRow: Boolean = false,
-    var visible: Boolean = true,
-    val endIcon: Image
+    val endIcon: Image,
+    val boxWidth: Double
 ) {
+
+    class ListItemBox(val uid: String, val listItem: ListItem, boxSpacing: Double): HBox(boxSpacing) {
+        fun listItem() = listItem
+    }
+
+    private val simple = (Config.singleton().uiComplexity == 1)
+    var listItemBox = ListItemBox(uid, this, AppDimensions.SMALL_SPACING)
+    private val listItemText =
+        if (headerRow) AppLabel(initialText, providedByItem, AppFonts.h3.size, AppColours.text_h1_h3)
+        else AppLabel(initialText, providedByItem)
+    var disabledBox: SimpleBooleanProperty = SimpleBooleanProperty(false)
+    var textColour: SimpleObjectProperty<Color?> = SimpleObjectProperty()
+    var hoverBorder: SimpleObjectProperty<Border> = SimpleObjectProperty(AppColours.borderListItemHover())
+
+    fun listItemText() = listItemText
 
     fun build(): Pane {
         val backgroundDefault =
             if (headerRow) Background(
                     BackgroundFill(
                         Paint.valueOf(AppColours.hex(AppColours.background_form_input_hover)),
-                        CornerRadii(3.0), null
+                        CornerRadii(AppDimensions.SMALL_SPACING), null
                     )
                 )
             else if (evenRow)
                 Background(BackgroundFill(Paint.valueOf(AppColours.hex(AppColours.background_table_even_rows)),
-                    CornerRadii(3.0), null))
+                    CornerRadii(AppDimensions.SMALL_SPACING), null))
             else
                 AppColours.backgroundTransparent()
-        val border = if (headerRow) AppColours.borderSolid(AppDimensions.SMALL_SPACING, "FFFFFFFF") else AppColours.borderNone()
-        if (visible) {
-            val imageView = ImageView(icon).apply {
-                fitWidth = 24.0 * ViewBuilder.fontZoom
-                isPreserveRatio = true
-            }
-            val spacer = Region()
-            HBox.setHgrow(spacer, Priority.ALWAYS)
-            val endImageView = ImageView(endIcon).apply {
-                fitWidth = 24.0 * ViewBuilder.fontZoom
-                isPreserveRatio = true
-            }
-            val appLabel = if (headerRow) appLabel(text, providedByItem, AppFonts.h3, AppColours.text_h1_h3)
-                            else appLabel(text, providedByItem, AppFonts.p)
-            val listItem = HBox(AppDimensions.REGULAR_SPACING, imageView, appLabel, spacer, endImageView).apply {
-                background = backgroundDefault
-                this.border = border
-                onMouseEntered = { background = AppColours.background(AppColours.background_form_input_hover) }
-                onMouseExited = { background = backgroundDefault }
-                if (headerRow)
-                    onMouseClicked = { event ->
-                        if (event.button.equals(MouseButton.PRIMARY)) {
-                            EventQueue.append(type = EventType.UI_EVENT,
-                                name = "collapse", uid = uid, sourceItem = providedByItem)
-                        }
-                    }
-                else
-                    onMouseClicked = { event ->
-                        val name = if (event.button.equals(MouseButton.PRIMARY)) {
-                            when (event.clickCount) {
-                                1 -> "click"
-                                2 -> "doubleClick"
-                                else -> ""
+        val imageView = if (frontIcon == AppDrawables.emptyImage) null
+            else ImageView(frontIcon).apply {
+                                fitWidth = AppDimensions.P_FONT_SIZE * ViewBuilder.fontZoom
+                                isPreserveRatio = true
                             }
-                        } else {
-                            if (event.button.equals(MouseButton.SECONDARY)) "rightClick"
-                            else ""
-                        }
-                        if (name.isNotEmpty())
-                            EventQueue.append(type = EventType.UI_EVENT,
-                                name = name, uid = uid, sourceItem = providedByItem)
-                    }
-                cursor = Cursor.HAND
-                padding =
-                    Insets(AppDimensions.SMALL_SPACING, AppDimensions.SMALL_SPACING, 0.0, AppDimensions.SMALL_SPACING)
+        val spacer = Region()
+        HBox.setHgrow(spacer, Priority.ALWAYS)
+        val endImageView = if (frontIcon == AppDrawables.emptyImage) null
+            else ImageView(endIcon).apply {
+                                fitWidth = AppDimensions.P_FONT_SIZE * ViewBuilder.fontZoom
+                                isPreserveRatio = true
+                            }
+
+        listItemText.colourProperty().bindBidirectional(textColour)
+        if (imageView != null) listItemBox.children.add(imageView)
+        listItemBox.children.add(listItemText)
+        listItemBox.children.add(spacer)
+        if (endImageView != null) listItemBox.children.add(endImageView)
+
+        listItemBox.apply {
+            background = backgroundDefault
+            this.border = AppColours.borderListItem()
+            onMouseEntered = {
+                this.border = AppColours.borderListItemHover()
+                if (!simple)
+                    background = AppColours.background(AppColours.background_form_input_hover)
             }
-            return listItem
+            onMouseExited = {
+                this.border = AppColours.borderListItem()
+                if (!simple)
+                    background = backgroundDefault
+            }
+            if (headerRow)
+                onMouseClicked = { event ->
+                    if (event.button.equals(MouseButton.PRIMARY)) {
+                        EventQueue.append(type = EventType.UI_EVENT,
+                            name = "collapse", uid = uid, sourceItem = providedByItem)
+                    }
+                }
+            else if (!disabledBox.value)
+                onMouseClicked = { event ->
+                    val name = if (event.button.equals(MouseButton.PRIMARY)) {
+                        when (event.clickCount) {
+                            1 -> "click"
+                            2 -> "doubleClick"
+                            else -> ""
+                        }
+                    } else {
+                        if (event.button.equals(MouseButton.SECONDARY)) "rightClick"
+                        else ""
+                    }
+                    if (name.isNotEmpty())
+                        EventQueue.append(type = EventType.UI_EVENT,
+                            name = name, uid = uid, sourceItem = providedByItem)
+                }
+            padding = Insets(AppDimensions.SMALL_SPACING)
+            prefWidth = boxWidth
         }
-        return Pane()
+        return listItemBox
     }
 }
 

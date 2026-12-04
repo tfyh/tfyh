@@ -91,6 +91,7 @@ class Config private constructor() {
     var appVersion: String = "0.0"
     var appName: String = ""
     var appUrl: String = ""
+    var uiComplexity: Int = 1
 
     fun setLocalCache(localCache: LocalCacheIF) { this.localCache = localCache }
 
@@ -204,6 +205,7 @@ class Config private constructor() {
         getItem(".framework") // in PHP and JavaScript this is not needed.
         getItem(".templates")
         getItem(".app")
+        uiComplexity = getItem(".app.user_preferences.complexity").value() as Int
         // specific for the client implementation: read ui layouts and theme settings
         getItem(".ui")
         getItem(".theme")

@@ -26,5 +26,5 @@ interface UIProviderFactoryIF {
      * @param item The provider's configuration item
      * @param dimensions The window dimensions for the provider to compose its content
      */
-    fun getProvider(item: Item, dimensions: ViewBuilder.Dimensions, host: Sector): UIProviderIF?
+    fun getProvider(item: Item, dimensions: ViewBuilder.Dimensions, host: Sector): UIProviderIF
 }

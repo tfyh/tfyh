@@ -14,9 +14,10 @@
 
 package org.tfyh.jfx.ui
 
-import javafx.scene.layout.Pane
+import javafx.beans.property.SimpleObjectProperty
+import javafx.beans.property.SimpleStringProperty
+import javafx.scene.layout.HBox
 import javafx.scene.paint.Color
-import javafx.scene.text.Font
 import org.tfyh.control.EventQueue
 import org.tfyh.control.EventType
 import org.tfyh.data.Config
@@ -24,20 +25,41 @@ import org.tfyh.data.Item
 import org.tfyh.jfx.design.AppColours
 import org.tfyh.jfx.design.AppFonts
 
-class AppLabel(text: String, val item: Item, font: Font = AppFonts.p, textColor: Color? = null): Pane() {
+/**
+ * Provide a label on the UI according to the fonts and styles of the application.
+ * @param text the text to display. It may be tag-styled according to the StyledText class conventions. Such styling
+ *          will only apply, if the text is of AppFonts.p size. For larger or smaller the size will be mapped to a non
+ *          paragraph font and style which then will be used. Use fun textProperty() to bind and change
+ * @param item the item which shall be used as event triggering for mouse clicks on the label
+ * @param size the font-size of the label. Will affect the styling, see "text" above
+ * @param textColour the colour of the text. Use fun colourProperty() to bind and change
+ */
+class AppLabel(text: String, val item: Item, val size: Double = AppFonts.p.size, val textColour: Color? = null): HBox() {
 
-    val label = StyledText.toAnnotatedString(text, font, textColor)
+    private val textProperty = SimpleStringProperty(text)
+    private val colourProperty = SimpleObjectProperty(textColour)
+
+    fun textProperty() = textProperty
+    fun colourProperty() = colourProperty
+
+    fun paint() {
+        children.clear()
+        children.add(StyledText.toStyled(textProperty.value, size,colourProperty.value))
+    }
 
     init {
+        textProperty.addListener { _, oldValue, newValue ->
+            if (oldValue != newValue) paint()
+        }
+        colourProperty.addListener { _, oldValue, newValue ->
+            if (oldValue != newValue) paint()
+        }
         if (Config.singleton().debug)
-            label.border = AppColours.borderTest()
-        label.onMouseClicked = { e ->
+            this.border = AppColours.borderTest()
+        this.onMouseClicked = { e ->
             if (e.isAltDown && e.isShiftDown)
                 EventQueue.append(type = EventType.UI_EVENT, name = "suggestText", sourceItem = item)
         }
+        paint()
     }
-
 }
-
-fun appLabel(contents: String, item: Item, font: Font = AppFonts.p, textColor: Color? = null)
-        = AppLabel(contents, item, font, textColor).label

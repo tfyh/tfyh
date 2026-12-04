@@ -150,14 +150,15 @@ class AutocompletionTextField(val options: MutableSet<String>, val formField: Fo
         //List of "suggestions"
         menuItems.clear()
         //List size - 10 or founded suggestions count
-        val maxEntries = 10
+        val maxEntries = 5
         val count = min(searchResult.size, maxEntries)
         //Build list as set of labels
         for (i in 0..<count) {
             val result = searchResult[i]
             //label with graphic (text flow) to highlight founded subtext in suggestions
             val entryLabel = Label()
-            entryLabel.graphic = buildTextFlow(result, searchRequest ?: "")
+            entryLabel.graphic = Text(result)
+               // buildTextFlow(result, searchRequest ?: "")
             entryLabel.prefHeight = 16.0 //don't sure why it's changed with "graphic"
             val item = CustomMenuItem(entryLabel, true)
             item.text = result // needed to get the text in the selection event

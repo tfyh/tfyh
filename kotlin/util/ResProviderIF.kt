@@ -19,6 +19,9 @@ package org.tfyh.util
  */
 interface ResProviderIF {
 
+    val fontsList: List<String>
+    val drawablesList: List<String>
+
     /**
      * Read a resource into a ByteArray. This is an asynchronous getter.
      */

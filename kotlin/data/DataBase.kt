@@ -111,7 +111,7 @@ class DataBase private constructor() {
      */
     fun insert(tableName: String, row: Map<String, String>, clientTriggered: Boolean) {
         val table = getTableOrNull(tableName) ?: return
-        val changed = table.insert(row, clientTriggered)
+        val changed = table.insert(row, clientTriggered, updateIndices = true)
         if (changed)  {
             val uid = row["uid"] ?: ""
             EventQueue.append(type = EventType.DATA_EVENT,
@@ -126,7 +126,7 @@ class DataBase private constructor() {
      */
     fun update(tableName: String, row: Map<String, String>, clientTriggered: Boolean) {
         val table = getTableOrNull(tableName) ?: return
-        val changed = table.update(row, clientTriggered)
+        val changed = table.update(row, clientTriggered, isInsert = false, updateIndices = true)
         if (changed)  {
             val uid = row["uid"] ?: ""
             EventQueue.append(type = EventType.DATA_EVENT,
@@ -143,19 +143,6 @@ class DataBase private constructor() {
         if (changed)  {
             EventQueue.append(type = EventType.DATA_EVENT,
                 name = "delete", uid = uid, sourceItem = table.record.item)
-        }
-    }
-
-    /**
-     * Update a row. row must have a field "uid" with a value that is used.
-     */
-    fun merge(tableName: String, row: Map<String, String>) {
-        val table = getTableOrNull(tableName) ?: return
-        val changed = table.merge(row)
-        if (changed)  {
-            val uid = row["uid"] ?: ""
-            EventQueue.append(type = EventType.DATA_EVENT,
-                name = "merge", uid = uid, sourceItem = table.record.item)
         }
     }
 
@@ -263,11 +250,19 @@ class DataBase private constructor() {
     }
 
     /**
-     * Select a set of tableRows applying the selector and sorting. Set the selector to null to get all rows.
+     * Get the full table as records, i.e. with parsed values. Will copy and parse all rows when called, so use with care.
      */
     fun getRecords(tableName: String): MutableMap<String, Map<String, Any>> {
         val table = tables[tableName] ?: return mutableMapOf()
-        return table.records
+        return table.getRecords()
+    }
+
+    /**
+     * Get the full table as rows, i.e. as Strings, no parsing applied. This is not a copy, but the table rows themselves.
+     */
+    fun getRows(tableName: String): MutableMap<String, MutableMap<String, String>> {
+        val table = tables[tableName] ?: return mutableMapOf()
+        return table.rows
     }
 
     /**

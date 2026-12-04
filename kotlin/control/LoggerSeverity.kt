@@ -15,6 +15,9 @@
 package org.tfyh.control
 
 enum class LoggerSeverity {
-    @Suppress("Unused") DEBUG,
-    INFO, WARNING, ERROR
+    PERFORMANCE,
+    DEBUG,
+    INFO,
+    WARNING,
+    ERROR
 }

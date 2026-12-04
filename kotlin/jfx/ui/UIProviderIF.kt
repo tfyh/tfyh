@@ -15,6 +15,7 @@
 package org.tfyh.jfx.ui
 
 import javafx.scene.layout.Pane
+import org.tfyh.data.Item
 
 /**
  * The fyh framework provides support for the UI composition and handles the screen layout
@@ -22,6 +23,8 @@ import javafx.scene.layout.Pane
  * providing content to the Sector class which will be included in the composition.
  */
 interface UIProviderIF {
+
+    val item: Item
     /**
      * The content building which will be part of the UI creation
      */

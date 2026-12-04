@@ -77,8 +77,12 @@ class I18n private constructor() {
         if (args.isEmpty())
             return ""
         val i18nResource = args[0]
-        if ((i18nResource.length < 7) || (i18nResource.substring(6, 7) != "|"))
-            return i18nResource
+        if ((i18nResource.length < 7) || (i18nResource.substring(6, 7) != "|")) {
+            var replaced = i18nResource
+            for (i: Int in 1 ..< args.size)
+                replaced = replaced.replace("%$i", args[i])
+            return replaced
+        }
         val token = i18nResource.substring(0, 6)
         val text =
             if (!loaded)

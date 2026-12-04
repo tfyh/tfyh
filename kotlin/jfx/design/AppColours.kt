@@ -160,6 +160,30 @@ object AppColours {
         return Border(borderStroke)
     }
 
+    fun borderListItemHover(): Border {
+        val borderStroke = BorderStroke(Paint.valueOf(hex(background_form_button)),
+            BorderStrokeStyle(null, null, null, 10.0, 0.0, null),
+            CornerRadii.EMPTY,
+            BorderWidths(0.0,0.0,0.0, AppDimensions.REGULAR_SPACING))
+        return Border(borderStroke)
+    }
+
+    fun borderListItemHoverDisabled(): Border {
+        val borderStroke = BorderStroke(Paint.valueOf(hex(background_form_button_hover)),
+            BorderStrokeStyle(null, null, null, 10.0, 0.0, null),
+            CornerRadii.EMPTY,
+            BorderWidths(0.0,0.0,0.0, AppDimensions.REGULAR_SPACING))
+        return Border(borderStroke)
+    }
+
+    fun borderListItem(): Border {
+        val borderStroke = BorderStroke(Paint.valueOf(hex(background_menubar)),
+            BorderStrokeStyle(null, null, null, 10.0, 0.0, null),
+            CornerRadii.EMPTY,
+            BorderWidths(0.0,0.0,0.0, AppDimensions.REGULAR_SPACING))
+        return Border(borderStroke)
+    }
+
     fun textBackgroundFill(): BackgroundFill = BackgroundFill(
         Paint.valueOf(hex(background_form_input)),
         CornerRadii(3.0), null)

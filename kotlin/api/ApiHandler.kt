@@ -37,6 +37,7 @@ import org.tfyh.data.NoZoneDateTime
 import org.tfyh.control.EventQueue
 import org.tfyh.control.Cron
 import org.tfyh.control.EventType
+import org.tfyh.control.PM
 import org.tfyh.util.User
 import kotlin.math.min
 import kotlin.time.Clock
@@ -343,6 +344,8 @@ class ApiHandler private constructor(): Cron.Receiver, EventHandlerIF {
 
         if ((apiUserId < 0) && apiSessionId.isEmpty())
             return
+
+        val timestamp = PM.start("ApiHandler.processNextApiContainer() build")
         // prepare
         val txCnt = min(pendingQueue.size, TX_COUNT_PER_CONTAINER)
         container.getEmpty()
@@ -358,6 +361,8 @@ class ApiHandler private constructor(): Cron.Receiver, EventHandlerIF {
         val txc = container.build(apiUserId, apiSessionId)
         // send
         val sendTo = apiServerUrl + apiPostUri
+        timestamp?.end()
+        val timestamp2 = PM.start("ApiHandler.processNextApiContainer() send")
         val response = try {
             httpClient.submitForm (
                     url = sendTo,
@@ -385,8 +390,10 @@ class ApiHandler private constructor(): Cron.Receiver, EventHandlerIF {
             }
             null
         }
+        timestamp2?.end()
 
         if (response != null) {
+            val timestamp3 = PM.start("ApiHandler.processNextApiContainer() process response")
             when (response.status.value) {
                 in 200..299 -> {
                     // no error on http-level. Handle response
@@ -429,6 +436,7 @@ class ApiHandler private constructor(): Cron.Receiver, EventHandlerIF {
                     handleHttpsError(ResultType.HTTP_COMMUNICATION_ERROR.result)
                 }
             }
+            timestamp3?.end()
         }
     }
 

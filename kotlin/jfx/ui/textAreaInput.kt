@@ -18,6 +18,7 @@ import javafx.scene.control.TextArea
 import javafx.scene.layout.*
 import org.tfyh.data.Config
 import org.tfyh.jfx.design.AppColours
+import org.tfyh.jfx.design.AppFonts
 
 fun textAreaInput(
     formField: FormField
@@ -26,7 +27,7 @@ fun textAreaInput(
     formField.initialiseTextInputControl(textArea)
     textArea.isWrapText = true
     return VBox(
-        appLabel(formField.label, formField.item), textArea
+        AppLabel(formField.label, formField.item, AppFonts.small.size), textArea
     ).apply {
         if (Config.singleton().debug)
             background = AppColours.backgroundTest()

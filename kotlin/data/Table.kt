@@ -17,6 +17,7 @@ package org.tfyh.data
 import org.tfyh.api.ApiHandler
 import org.tfyh.api.Transaction
 import org.tfyh.control.LoggerSeverity
+import org.tfyh.control.PM
 import org.tfyh.util.Language
 import kotlin.math.floor
 
@@ -52,6 +53,7 @@ class Table internal constructor(private val recordItem: Item) {
             )
         )
     )
+    private val isVersioned: Boolean = recordItem.hasChild("invalid_from")
 
     /**
      * a hierarchical selection filter, see val example fur usage.
@@ -162,8 +164,7 @@ class Table internal constructor(private val recordItem: Item) {
         }
     }
 
-    private val rows: MutableMap<String, MutableMap<String, String>> = mutableMapOf()
-    internal val records: MutableMap<String, Map<String, Any>> = mutableMapOf()
+    internal val rows: MutableMap<String, MutableMap<String, String>> = mutableMapOf()
     internal val record: Record = Record(recordItem)
     private val nameIndex: MutableMap<String, String> = mutableMapOf()
     private val invalidFromIndex: MutableMap<String, NoZoneDateTime> = mutableMapOf()
@@ -171,103 +172,30 @@ class Table internal constructor(private val recordItem: Item) {
     private var lastStored: Double = 0.0
 
     /**
-     * Update the uuid index. it always points to the most recent version of an object for
-     * versioned tables, that's why its complex.
+     * Update the table specific indices for insert or update row transactions. Note that uuids must never change for
+     * a record, so there is only an update for the nameIndex and the invalidFromIndex.
+     * @param tableRow the new row to get the name, uuid and invalid_from fields from, must contain the uid as field
+     * @param nameBefore the name before update to remove the respective entry from the name index. If this is
+     * triggered by an insert transaction, set the name to "" which is the default
      */
-    private fun updateUuidIndex(row: MutableMap<String, String>,
-                                uuidIndex: MutableMap<String, String>, isDelete: Boolean = false) {
-        val uid = row["uid"] ?: return
-        val uuid = row["uuid"] ?: return
-        val invalidFrom = row["invalid_from"] ?: ""
-
-        // this is a new uuid
-        if (uuidIndex[uuid] == null) {
-            if (!isDelete) uuidIndex[uuid] = uid
-            // trying to delete a not existing row will not require any action at all
-            return
+    private fun addToTableIndices(tableRow: MutableMap<String, String>, nameBefore: String = "") {
+        // Update the name index. Use rowToTemplate to avoid superfluous parsing
+        val uid = tableRow["uid"] ?: return
+            val newName = record.rowToTemplate("name", tableRow)
+        // never add an index entry for an empty name
+        if (newName.isNotEmpty() && (newName != nameBefore)) {
+            if (nameIndex[nameBefore] != null)
+                nameIndex.remove(nameBefore)
+            nameIndex[newName] = uid
         }
-
-        // this is the valid version
-        var currentVersionWasDeleted = false
-        if (invalidFrom.isEmpty()) {
-            if (!isDelete) {
-                uuidIndex[uuid] = uid
-                return
-            }
-            else {
-                uuidIndex.remove(uuid)
-                currentVersionWasDeleted = true
-            }
+        // update the uuid2invalidFrom index
+        if (isVersioned) {
+            val invalidFromString = tableRow["invalid_from"]
+            val shortUuid = tableRow["uuid"]?.substring(0, 11)
+            if ((invalidFromString != null) && (shortUuid != null))
+                invalidFromIndex[shortUuid] =
+                    Parser.parse(invalidFromString, ParserName.DATETIME, Language.CSV) as NoZoneDateTime
         }
-
-        // This is not a valid version, and a valid version exists
-        val previousInvalidFrom = rows[uid]?.get("invalid_from") ?: ""
-        if ((rows[uid] != null) && previousInvalidFrom.isEmpty()) {
-            if (isDelete) uuidIndex.remove(uuid)
-            // no index update required on removal of a non-current version
-            // no index update required on adding a non-current version
-            return
-        }
-
-        // Compare the previously index version with this one
-        val invalidFromDate = Parser.parse(invalidFrom, ParserName. DATE, Language.CSV) as NoZoneDateTime
-        val previousInvalidFromDate = Parser.parse(previousInvalidFrom, ParserName. DATE, Language.CSV) as NoZoneDateTime
-        if (invalidFromDate > previousInvalidFromDate)
-            // The previously registered version is less recent than the new one: replace it
-            if (!isDelete) uuidIndex[uuid] = uid
-            // for delete that shall not happen, because the indexed version is the most recent one
-        else if (invalidFromDate == previousInvalidFromDate)
-            // The previously registered version is the current version: ignore the new
-            if (isDelete) {
-                uuidIndex.remove(uuid)
-                currentVersionWasDeleted = true
-            }
-        else
-            // The new version is not the current version: ignore the new for add and delete
-            if (isDelete) uuidIndex.remove(uuid)
-
-        // a current version is removed. check for remaining versions of this uuid.
-        if (currentVersionWasDeleted)
-            for (remainingRowUid in rows.keys) {
-                val remainingRow = rows[remainingRowUid]
-                if (remainingRow != null)  {
-                    val remaining = remainingRow["uuid"]
-                    if (remaining == uuid)
-                        updateUuidIndex(remainingRow, uuidIndex)
-                }
-            }
-    }
-
-    /**
-     * merge a single row into the table, i.e. update if existing or insert if missing.
-     */
-    internal fun merge(row: Map<String, String>) : Boolean {
-        // check for the uid. It must be present
-        val uid = row["uid"] ?: return false
-        // get the tableRow with the respective uid
-        val tableRow = rows[uid]
-        return if (tableRow == null) insert(row, false) else update(row, false)
-    }
-
-    /**
-     * Insert a row. row must have a field "uid" with a value that is not yet used.
-     * The table row will have exactly the same values as row, no defaults are added or removed.
-     * The name index is updated.
-     * @param row the record to be updated with values as Strings
-     * @param clientTriggered set true if the database update is user initiated to forward it as transaction to the server.
-     */
-    internal fun insert(row: Map<String, String>, clientTriggered: Boolean) : Boolean {
-        val uid = row["uid"]
-        // the uid must be given and be unique
-        if ((uid == null) || (rows[uid] != null)) return false
-        // create the new tableRow
-        rows[uid] = mutableMapOf()
-        // add it to the index
-        val uuid = row["uuid"] ?: ""
-        val name = record.rowToTemplate("name", row)
-        Indices.singleton().add(uid, uuid, "", recordItem.name(), name)
-        // put the values
-        return update(row, clientTriggered, true)
     }
 
     /**
@@ -277,13 +205,14 @@ class Table internal constructor(private val recordItem: Item) {
      * @param row the record to be updated with values as Strings
      * @param clientTriggered set true if the database update is user initiated to forward it as transaction to the server.
      */
-    internal fun update(row: Map<String, String>, clientTriggered: Boolean, isInsert: Boolean = false) : Boolean {
+    internal fun update(row: Map<String, String>, clientTriggered: Boolean, isInsert: Boolean = false,
+                        updateIndices: Boolean) : Boolean {
         val uid = row["uid"] ?: return false
         // get the tableRow with the respective uid. It has been inserted before, if this is an insert
         val tableRow = rows[uid] ?: return false
-        record.parse(tableRow, Language.CSV)
-        // get the record's name prior to change
-        val currentName = record.recordToTemplate("name")
+        // record.parse(tableRow, Language.CSV)
+        // get the record's name prior to change. Use rowToTemplate to avoid superfluous parsing
+        val nameBeforeUpdate = record.rowToTemplate("name", tableRow)
 
         // update the tableRow
         var changed = false
@@ -297,28 +226,15 @@ class Table internal constructor(private val recordItem: Item) {
                 }
             }
         }
-        if (!changed && !isInsert) return false
-
-        // add the parsed record
-        record.parse(row, Language.CSV)
-        records[record.value("uid") as String] = record.values()
+        if (!changed && !isInsert) {
+            return false
+        }
 
         // change post-processing
         lastChanged = floor(getTimeMillis() / 1000.0)
-        // get the name after the change
-        val newName = record.recordToTemplate("name")
-        // update the name index
-        if (newName != currentName) {
-            if (nameIndex[currentName] != null)
-                nameIndex.remove(currentName)
-            nameIndex[newName] = uid
-        }
-        // update the uuid2invalidFrom index
-        val invalidFromString = row["invalid_from"]
-        val shortUuid = row["uuid"]?.substring(0, 11)
-        if ((invalidFromString != null) && (shortUuid != null))
-            invalidFromIndex[shortUuid] =
-                Parser.parse(invalidFromString, ParserName.DATETIME, Language.CSV) as NoZoneDateTime
+
+        if (updateIndices)
+            addToTableIndices(tableRow, nameBeforeUpdate)
 
         // now forward the transaction to the database
         if (clientTriggered) {
@@ -347,12 +263,10 @@ class Table internal constructor(private val recordItem: Item) {
         val tableRow = rows[uid] ?: return false
         // delete the tableRow and the parsed record
         rows.remove(uid)
-        records.remove(uid)
 
         // change post-processing
-        // get the current name
-        record.parse(tableRow, Language.CSV)
-        val deletedName = record.recordToTemplate("name")
+        // get the current name. Use rowToTemplate to avoid superfluous parsing
+        val deletedName = record.rowToTemplate("name", tableRow)
         // update the name index
         if (nameIndex[deletedName] != null)
             nameIndex.remove(deletedName)
@@ -366,33 +280,78 @@ class Table internal constructor(private val recordItem: Item) {
         return true
     }
 
+    /**
+     * Insert a row. row must have a field "uid" with a value that is not yet used.
+     * The table row will have exactly the same values as row, no defaults are added or removed.
+     * The name index is updated.
+     * @param row the record to be updated with values as Strings
+     * @param clientTriggered set true if the database update is user initiated to forward it as transaction to the server.
+     */
+    internal fun insert(row: Map<String, String>, clientTriggered: Boolean, updateIndices: Boolean) : Boolean {
+        val uid = row["uid"]
+        // the uid must be given and be unique
+        if ((uid == null) || (rows[uid] != null)) return false
+        // create the new tableRow
+        rows[uid] = mutableMapOf()
+        // add it to the index
+        val uuid = row["uuid"] ?: ""
+        val name = record.rowToTemplate("name", row)
+        if (updateIndices) Indices.singleton().add(uid, uuid, "", recordItem.name(), name)
+        // put the values
+        return update(row, clientTriggered, true, updateIndices)
+    }
+
      /**
      * Read the csv-table and update or insert ist rows in the table depending on whether
      * a row with the respective uid exists or not.
      * The name index is updated. Listeners are notified once.
      */
     internal fun mergeTable(csv: String) : Boolean {
+        val timestamp = PM.start("Table.mergeTable() $this")
+        val timestamp1 = PM.start("Table.mergeTable() parseCsv")
         // read the rows
         val tableRows = Codec.csvToMap(csv)
+        timestamp1?.end()
         DataBase.singleton().log(
             LoggerSeverity.DEBUG, "Table.mergeTable()",
                 "Merging ${tableRows.size} rows into ${this.recordItem.name()}")
         var changed = false
         // insert or update the rows one by one
+        val timestamp2 = PM.start("Table.mergeTable() insert")
         for (row in tableRows) {
             val uid = row["uid"]
             if (uid != null) {
                 val tableRow = rows[uid]
                 changed = when (tableRow) {
-                    null -> insert(row, false) || changed
-                    else -> update(row, false) || changed
+                    null -> insert(row, clientTriggered = false, updateIndices = false) || changed
+                    else -> update(row, clientTriggered = false, isInsert = false, updateIndices = false) || changed
                 }
             }
         }
+        timestamp2?.end()
+        val timestamp3 = PM.start("Table.mergeTable() update index")
+        for (tableRow in tableRows)
+            addToTableIndices(tableRow)
+        timestamp3?.end()
+        timestamp?.end()
         // change post-processing
         if (changed)
             Indices.singleton().addTable(record.item, true)
         return changed
+    }
+
+    /**
+     * Get the full table as records, i.e. with parsed values. Will parse all rows, so use with care
+     */
+    fun getRecords(): MutableMap<String, Map<String, Any>> {
+        val records: MutableMap<String, Map<String, Any>> = mutableMapOf()
+        for (uid in rows.keys) {
+            val row = rows[uid] ?: continue
+            val record = Record(recordItem)
+            record.parse(row, Language.CSV)
+            records[uid] = record.values()
+        }
+        return records
     }
 
     /**
@@ -465,7 +424,7 @@ class Table internal constructor(private val recordItem: Item) {
         val uids = try {
             rows.keys.toList() // avoid a co-modification exception when loading the very first time
         } catch (_: Exception) {
-            listOf(rows.firstNotNullOf { it.key })
+            listOf()
         }
         for (uid in uids) {
             val row = rows[uid]
