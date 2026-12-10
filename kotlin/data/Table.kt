@@ -16,7 +16,6 @@ package org.tfyh.data
 
 import org.tfyh.api.ApiHandler
 import org.tfyh.api.Transaction
-import org.tfyh.control.LoggerSeverity
 import org.tfyh.control.PM
 import org.tfyh.util.Language
 import kotlin.math.floor
@@ -281,6 +280,18 @@ class Table internal constructor(private val recordItem: Item) {
     }
 
     /**
+     * merge a single row into the table, i.e. update if existing or insert if missing.
+     */
+    internal fun merge(row: MutableMap<String, String>) : Boolean {
+        // check for the uid. It must be present
+        val uid = row["uid"] ?: return false
+        // get the tableRow with the respective uid
+        val tableRow = rows[uid]
+        return if (tableRow == null) insert(row, clientTriggered = false, updateIndices = false)
+                else update(row, clientTriggered = false, isInsert = false, updateIndices = false)
+    }
+
+    /**
      * Insert a row. row must have a field "uid" with a value that is not yet used.
      * The table row will have exactly the same values as row, no defaults are added or removed.
      * The name index is updated.
@@ -312,8 +323,7 @@ class Table internal constructor(private val recordItem: Item) {
         // read the rows
         val tableRows = Codec.csvToMap(csv)
         timestamp1?.end()
-        DataBase.singleton().log(
-            LoggerSeverity.DEBUG, "Table.mergeTable()",
+        DataBase.singleton().logger.debug("Table.mergeTable()",
                 "Merging ${tableRows.size} rows into ${this.recordItem.name()}")
         var changed = false
         // insert or update the rows one by one

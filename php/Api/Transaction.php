@@ -24,6 +24,7 @@ use Data\Codec;
 use Data\Config;
 use Data\DatabaseConnector;
 use Data\Formatter;
+use Data\NoZoneDateTime;
 use Data\Record;
 
 use Util\I18n;
@@ -56,7 +57,7 @@ class Transaction
         $i18n = I18n::getInstance();
         $activeClients = "";
         if (!file_exists("../../var/Run/contentSize"))
-            mkdir("../../var/Run/contentSize");
+            mkdir("../../var/Run/contentSize", recursive: true);
         $clientDirs = scandir("../../var/Run/contentSize");
         foreach ($clientDirs as $clientDir) {
             if (is_numeric($clientDir)) {
@@ -246,6 +247,8 @@ class Transaction
         $synchCheckPeriod = $config->getItem(".app.synchronisation.synch_check_period");
         $apiConfiguration .= ";synch_check_period=" . $synchCheckPeriod->valueCsv();
         $apiConfiguration .= ";synch_check=" . $synchPeriod->valueCsv();
+        $apiConfiguration .= ";server_timezone=" . date_default_timezone_get();
+        $apiConfiguration .= ";server_datetime=" . NoZoneDateTime::nowAsString();
 
         // add the server welcome message
         $username = $runner->sessions->userFullName() . " (" . $runner->sessions->userRole() . ")";

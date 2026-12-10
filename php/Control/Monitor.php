@@ -25,6 +25,8 @@ use Data\Codec;
 use Data\Formatter;
 
 include_once '../../tfyh/Util/Language.php';
+
+use Util\FileHandler;
 use Util\Language;
 
 const MONITOR_PERIOD = 1000; // The period to monitor events for load throttling and load warning in seconds.
@@ -110,10 +112,10 @@ class Monitor
         // an error event is made ten times more relevant than any other page hit for throttling.
         $eventString = ($isError) ? "ErrorEvent" : ".";
         if (!file_exists($this->monitorDirectory))
-            mkdir($this->monitorDirectory);
+            mkdir($this->monitorDirectory, recursive: true);
         $eventsDir = $this->monitorDirectory . "/" . $this->sessionType;
         if (!file_exists($eventsDir))
-            mkdir($eventsDir);
+            mkdir($eventsDir, recursive: true);
         // create a new file all MONITOR_PERIOD seconds
         $eventsFile = $eventsDir . "/" . intval(microtime(true) / MONITOR_PERIOD);
         if (!file_exists($eventsFile)) {

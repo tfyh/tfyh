@@ -23,9 +23,9 @@ import javafx.scene.control.TextField
 import javafx.scene.input.KeyCode
 import javafx.scene.text.Text
 import javafx.scene.text.TextFlow
+import org.tfyh.data.Record
 import org.tfyh.jfx.design.AppColours
 import org.tfyh.jfx.design.AppFonts
-import org.tfyh.data.Record
 import java.util.*
 import java.util.stream.Collectors
 import kotlin.math.min
@@ -179,7 +179,7 @@ class AutocompletionTextField(val options: MutableSet<String>, val formField: Fo
     }
 
     /**
-     * Build TextFlow with selected text. Return "case" dependent.
+     * Build TextFlow with selected text. Return "case" dependent. This is currently unused because it is so slow...
      *
      * @param text - string with text
      * @param filter - string to select in text

@@ -320,7 +320,7 @@ class WordIndex
     public function rebuild(): void
     {
         if (!file_exists($this->indexDir))
-            mkdir($this->indexDir);
+            mkdir($this->indexDir, recursive: true);
         file_put_contents($this->buildLog, date("Y-m-d H:i:s") . ": Starting word index build.\n");
         $startTime = time();
 

@@ -17,11 +17,10 @@ package org.tfyh.data
 import org.tfyh.api.ApiHandler
 import org.tfyh.api.ListConditionsIF
 import org.tfyh.api.Transaction
-import org.tfyh.control.Logger
-import org.tfyh.control.LoggerSeverity
-import org.tfyh.data.Table.Selector
 import org.tfyh.control.EventQueue
 import org.tfyh.control.EventType
+import org.tfyh.control.Logger
+import org.tfyh.data.Table.Selector
 import kotlin.math.max
 
 @Suppress("Unused")
@@ -29,13 +28,15 @@ class DataBase private constructor() {
 
     companion object {
         private val instance = DataBase()
+        private val secondaryInstance = DataBase()
         internal const val CACHE_PATH = "Data"
         fun singleton() = instance
+        fun secondary() = secondaryInstance
     }
 
     // the list of tables: name => table
     private val tables: MutableMap<String, Table> = mutableMapOf()
-    private val logger : Logger = Logger("database")
+    internal val logger : Logger = Logger.singleton()
     private var _tableOfFindBy: Table = Table(Config.singleton().invalidItem)
 
     private val eventQueue = EventQueue.singleton()
@@ -43,7 +44,6 @@ class DataBase private constructor() {
     private var localCache : LocalCacheIF? = null
     fun tableOfFindBy() = _tableOfFindBy.record.item.name()
 
-    fun log(severity: LoggerSeverity, caller: String, message: String) = logger.log(severity, caller, message)
     fun setListConditionsIF(listConditionsIF : ListConditionsIF) { this.listConditionsIF = listConditionsIF }
     fun setLocalCache(localCache : LocalCacheIF) { this.localCache = localCache }
 
@@ -102,7 +102,7 @@ class DataBase private constructor() {
         apiHandler.addNewTxToPending(Transaction.TxType.LIST, tableName,
                 mapOf("set" to "client", "modified_after" to modifiedAfter.toString())
                         + furtherConditions)
-        logger.log(LoggerSeverity.DEBUG, "Database.updateTable()", "requested update for $tableName")
+        logger.debug("Database.updateTable()", "requested update for $tableName")
     }
 
     /**
@@ -140,9 +140,21 @@ class DataBase private constructor() {
     fun delete(tableName: String, uid: String) {
         val table = getTableOrNull(tableName) ?: return
         val changed = table.delete(uid)
-        if (changed)  {
+        if (changed)
             EventQueue.append(type = EventType.DATA_EVENT,
                 name = "delete", uid = uid, sourceItem = table.record.item)
+    }
+
+    /**
+     * Update a row. row must have a field "uid" with a value that is used.
+     */
+    fun merge(tableName: String, row: MutableMap<String, String>) {
+        val table = getTableOrNull(tableName) ?: return
+        val changed = table.merge(row)
+        if (changed)  {
+            val uid = row["uid"] ?: ""
+            EventQueue.append(EventType.DATA_EVENT,
+                name = "merge", uid = uid, sourceItem = table.record.item)
         }
     }
 
@@ -181,7 +193,7 @@ class DataBase private constructor() {
     }
 
     fun notifyChange(uid: String, modification: String, table: Table) {
-        logger.log(LoggerSeverity.DEBUG, "DataBase.notifyChange()",
+        logger.debug("DataBase.notifyChange()",
             modification + " in " + table.record.item.name())
         EventQueue.append(type = EventType.DATA_EVENT,
             name = modification, uid = uid, sourceItem = table.record.item)
@@ -277,9 +289,9 @@ class DataBase private constructor() {
      * Create a backup which is the sequence of all tables as csv headed each by "Table::<tableName>".
      */
     fun createBackup(): String {
-        var backup = ""
+        val backup = StringBuilder()
         for (tableName in tables.keys)
-            backup += "Table::" + tableName + "\n" + (tables[tableName]?.toCsv() ?: "") + "\n\n"
-        return backup
+            backup.append("Table::$tableName\n").append(tables[tableName]?.toCsv() ?: "").append("\n\n")
+        return backup.toString()
     }
 }

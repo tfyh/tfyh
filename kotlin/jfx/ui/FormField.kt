@@ -21,7 +21,7 @@ import javafx.scene.layout.Background
 import javafx.scene.layout.Border
 import javafx.scene.layout.Pane
 import javafx.scene.layout.VBox
-import org.tfyh.control.LoggerSeverity
+import org.tfyh.control.Logger
 import org.tfyh.data.*
 import org.tfyh.jfx.design.AppColours
 import org.tfyh.jfx.design.AppFonts
@@ -119,13 +119,15 @@ data class FormField (
         val boldface = (modifierChar == "~")
         val hidden = (modifierChar == ".")
         input.apply {
-            if (bindProperties) textProperty().bindBidirectional(entered)
+            if (bindProperties)
+                textProperty().bindBidirectional(entered)
             text = entered.value.ifEmpty { preset }
             font = if (boldface) AppFonts.b else AppFonts.p
             border = Border(if (boldface) AppColours.textNoBorderStroke() else AppColours.textBorderStroke())
             background = Background(AppColours.textBackgroundFill())
-            tooltip = Tooltip(item.description().ifEmpty { label }).apply {
-                font = AppFonts.p
+            if (Config.singleton().uiComplexity > 1)
+                tooltip = Tooltip(item.description().ifEmpty { label }).apply {
+                    font = AppFonts.p
             }
             if (disableEdit || boldface)
                 disableProperty().set(true)
@@ -290,8 +292,7 @@ data class FormField (
             }
         }
         if (changed)
-            Config.singleton().logger.log(
-                LoggerSeverity.DEBUG, "formField.validate()", this.name
+            Logger.singleton().debug( "formField.validate()", this.name
                     + " changed to " + (if (type == Type["password"]) "********" else this.entered) +
                         ", i.e. " + (if (type == Type["password"]) "********" else this.validated.toString()) +
                         " with findings: '$findings'.")
@@ -330,7 +331,9 @@ data class FormField (
     // before submitting a form any change can be used programmatically by implementing listeners
     fun addListener(listener: FormFieldListener) { listeners.add(listener) }
     @Suppress("Unused")
-    fun onFocusChanged(isFocused: Boolean) { if (isFocused) parentForm.moveFocus(this) }
+    fun onFocusChanged(isFocused: Boolean) {
+        if (isFocused) parentForm.moveFocus(this)
+    }
     fun notifyOnFocusLost() {
         val entered = this.entered.value.ifEmpty { this.preset }
         for (listener in listeners)

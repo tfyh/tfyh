@@ -40,13 +40,21 @@ use Util\Language;
  */
 class Config
 {
+    const packagedDir = "Config/packaged";
+    const pluginsDir = "Config/plugins";
+    const flavoursDir = "Config/flavours";
+    const tenantDir = "usr/Config";
     public static array $allSettingsDirs = [
         // the sequence is relevant for the loading process, do not change
-        "packaged", // contains below settings files, comes packaged with the application
-        "plugins", // contains per plugin a directory with the plugin name and a subset of the below settings files
-        "flavours", // contains per flavour a directory with the flavour name and a subset of the below settings files
-        "tenant" // contains a subset of below settings files with tenant modified and added structure
+        self::packagedDir, // contains below settings files, comes packaged with the application
+        self::pluginsDir, // contains per plugin a directory with the plugin name and a subset of the below settings files
+        self::flavoursDir, // contains per flavour a directory with the flavour name and a subset of the below settings files
+        self::tenantDir // contains a subset of below settings files with tenant modified and added structure
     ];
+
+    public static function hasSubdirectories(String $settingsDir): bool {
+        return (($settingsDir == self::pluginsDir) || ($settingsDir == self::flavoursDir));
+    }
 
     public static array $allSettingsFiles = [
         // the sequence is relevant for the loading process, do not change
@@ -96,18 +104,18 @@ class Config
     public static function getModified(): String {
         $modified = "";
         foreach (self::$allSettingsDirs as $settingsDir) {
-            if (($settingsDir == "packaged") || ($settingsDir == "tenant")) {
+            if (!self::hasSubdirectories($settingsDir)) {
                 foreach (self::$allSettingsFiles as $settingsFile) {
-                    $fName = "Config/$settingsDir/$settingsFile";
+                    $fName = "$settingsDir/$settingsFile";
                     if (file_exists("../../$fName"))
                         $modified .= "\n" . $fName . "=" . filemtime("../../$fName");
                 }
-            } elseif (file_exists("../../Config/$settingsDir")) {
+            } elseif (file_exists("../../$settingsDir")) {
                 $settingsSubDirs = scandir("../../Config/$settingsDir");
                 foreach ($settingsSubDirs as $settingsSubDir) {
                     if ($settingsSubDir != "." && $settingsSubDir != "..") {
                         foreach (self::$allSettingsFiles as $settingsFile) {
-                            $fName = "Config/$settingsDir/$settingsSubDir/$settingsFile";
+                            $fName = "$settingsDir/$settingsSubDir/$settingsFile";
                             if (file_exists("../../$fName"))
                                 $modified .= "\n" . $fName . "=" . filemtime("../../$fName");
                         }
@@ -133,6 +141,7 @@ class Config
 
     public String $appName = "";
     public string $appVersion = "0.0";
+    public string $appFileArchive = "";
     public String $appUrl = "";
 
     /**
@@ -206,31 +215,48 @@ class Config
         } else
             $rootToUse = $this->rootItem;
         // load the configuration structure including defaults
-        foreach (Config::$allSettingsDirs as $settingsDir) {
+        foreach (self::$allSettingsDirs as $settingsDir) {
             // the packaged and tenant have no subdirectories
-            if (($settingsDir == "packaged") || ($settingsDir == "tenant")) {
+            if (!self::hasSubdirectories($settingsDir)) {
                 // exclude the tenant, if the default is to be loaded
-                if (!$loadDefault || ($settingsDir !== "tenant")) {
+                if (!$loadDefault || ($settingsDir !== self::tenantDir)) {
                     // this reads first the package definition, then the plugin definition
-                    $source = "Config/$settingsDir/$branchName";
+                    $source = "$settingsDir/$branchName";
                     $rootToUse->readSourceFile($source);
                 }
-            } elseif (file_exists("../../Config/$settingsDir")) {
+            } elseif (file_exists("../../$settingsDir")) {
                 // plugins and flavours have a subdirectory per plugin and flavour
-                $settingsSubDirs = scandir("../../Config/$settingsDir");
+                $settingsSubDirs = scandir("../../$settingsDir");
                 if ($settingsSubDirs !== false)
                     foreach ($settingsSubDirs as $settingsSubDir) {
                         if ($settingsSubDir != "." && $settingsSubDir != "..") {
                             // this reads first the package definition, then the plugin definition
-                            $source = "Config/$settingsDir/$settingsSubDir/$branchName";
-                            if (file_exists("../../$source"))
-                                $rootToUse->readSourceFile($source);
+                            $source = "$settingsDir/$settingsSubDir/$branchName";
+                            $rootToUse->readSourceFile($source);
                         }
                     }
             }
         }
         if (!$loadDefault)
             $this->loaded[$branchName] = true;
+    }
+
+    public function localApplicationVersion(): string {
+        // Application version check
+        $currentLocalPath = "../../usr/installed/current";
+        $files = scandir($currentLocalPath);
+        $currentLocalVersion = 0;
+        $appName = self::getInstance()->appName;
+        foreach ($files as $file) {
+            if (str_starts_with($file, $appName) && str_ends_with($file, ".zip")) {
+                $found = intval(str_replace($appName, "", str_replace(".zip", "", $file)));
+                if ($found > $currentLocalVersion) {
+                    $currentLocalVersion = $found;
+                    $appFileArchive = $file;
+                }
+            }
+        }
+        return $currentLocalVersion;
     }
 
     /**
@@ -263,7 +289,7 @@ class Config
         $this->language = Language::valueOfOrDefault(strtoupper($languageString));
         $this->appName = $this->getItem(".framework.app.name")->valueCsv();
         $this->appUrl = $this->getItem(".framework.app.url")->valueCsv();
-        $this->appVersion = file_get_contents("../../version");
+        $this->appVersion = $this->localApplicationVersion();
 
         // ===== initialize the internationalization support
         $i18n = I18n::getInstance();

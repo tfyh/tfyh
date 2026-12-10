@@ -226,13 +226,11 @@ class NoZoneDateTime {
     public static function epochMins(): Int { return intval(microtime(true) / 60); }
 
     /**
-     * get a String for Now
+     * get a String for now in Language.CSV format using the date() function, i.e. providing the local
+     * datetime, because microtime() and time() use UTC as reference.
      */
     public static function nowAsString(): String {
-        $now = microtime(true);
-        $nowMins = intval($now / 60);
-        $nowMillis = ($now * 1000.0) % 60000;
-        return self::epochToDateTimeString($nowMins, $nowMillis);
+        return date("Y-m-d H:i:s");
     }
 
     /**

@@ -14,6 +14,7 @@
  */
 
 use Control\Runner;
+use Data\Config;
 use Util\I18n;
 
 $userRequestedFile = __FILE__;
@@ -26,8 +27,9 @@ $i18n = I18n::getInstance();
 // === APPLICATION LOGIC ==============================================================
 
 // read the template and the default colours.
-$appColors = file_get_contents("../resources/app-colors.txt");
-$appStyle = file_get_contents("../resources/app-style-no_colors.css");
+$appName = Config::getInstance()->appName;
+$appColors = file_get_contents("../../usr/resources/app-colors.txt");
+$appStyle = file_get_contents("../../tfyh/resources/app-style-no_colors.css");
 $colors = [];
 $colorKeys = [];
 foreach (explode("\n", $appColors) as $color) {
@@ -51,17 +53,17 @@ if ($changeColors > 0) {
                 $colors[$key] = $_POST[$postKey];
             }
         }
-    } elseif (($changeColors == 2) && file_exists("../resources/app-colors-previous.txt")) {
+    } elseif (($changeColors == 2) && file_exists("../../usr/resources/app-colors-previous.txt")) {
         // the new colours are the previous ones
-        $previousColors = file_get_contents("../resources/app-colors-previous.txt");
+        $previousColors = file_get_contents("../../usr/resources/app-colors-previous.txt");
         foreach (explode("\n", $previousColors) as $color) {
             $key = explode("=", $color)[0];
             $value = explode("=", $color)[1];
             $colors[$key] = $value;
         }
-    } elseif (($changeColors == 3) && file_exists("../resources/app-colors-default.txt")) {
+    } elseif (($changeColors == 3) && file_exists("../../$appName/resources/app-colors-default.txt")) {
         // the new colours are the default ones
-        $previousColors = file_get_contents("../resources/app-colors-default.txt");
+        $previousColors = file_get_contents("../../$appName/resources/app-colors-default.txt");
         foreach (explode("\n", $previousColors) as $color) {
             $key = explode("=", $color)[0];
             $value = explode("=", $color)[1];
@@ -78,10 +80,11 @@ if ($changeColors > 0) {
             $appStyleNew = str_replace($key, trim($value), $appStyleNew);
         }
     }
-    $success = file_put_contents("../resources/app-colors-previous.txt", $appColors);
-    $success = file_put_contents("../resources/app-colors.txt", $appColorsNew) && $success;
-    $success = file_put_contents("../resources/app-style.css", $appStyleNew) && $success;
-    
+    $success = file_put_contents("../../usr/resources/app-colors-previous.txt", $appColors);
+    $success = file_put_contents("../../usr/resources/app-colors.txt", $appColorsNew) && $success;
+    $success = file_put_contents("../../usr/resources/app-style.css", $appStyleNew) && $success;
+    $success = file_put_contents("../../$appName/resources/app-style.css", $appStyleNew) && $success;
+
     // wait a little to let the file writing complete and
     // restart anew.
     sleep(1);
@@ -131,10 +134,10 @@ foreach ($colorKeys as $color_key) {
 echo "    </tbody>\n   </table>\n   <p>\n" .
          "    <input name='submit' value='Test' type='submit' class='formButton' />\n" .
          "   </p>\n  </form>\n  <p>";
-if (file_exists("../resources/app-colors-previous.txt")) {
+if (file_exists("../../usr/resources/app-colors-previous.txt")) {
     echo "<a href='?changeColors=2' class='formButton'>" . $i18n->t("OdDC93|Back to previous setting") . "</a>";
 }
-if (file_exists("../resources/app-colors-default.txt")) {
+if (file_exists("../../$appName/resources/app-colors-default.txt")) {
     echo "&nbsp;&nbsp;&nbsp;<a href='?changeColors=3' class='formbutton'>" .
              $i18n->t("j5CpiO|Back to standard colours") . "</a>";
 }

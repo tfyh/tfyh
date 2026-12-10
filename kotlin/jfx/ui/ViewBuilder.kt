@@ -20,11 +20,11 @@ import javafx.scene.Scene
 import javafx.scene.layout.Pane
 import javafx.stage.Modality
 import javafx.stage.Stage
+import javafx.stage.StageStyle
 import javafx.util.Builder
 import org.tfyh.control.Event
 import org.tfyh.control.EventHandlerIF
 import org.tfyh.control.Logger
-import org.tfyh.control.LoggerSeverity
 import org.tfyh.data.Config
 import org.tfyh.jfx.design.AppColours
 
@@ -43,6 +43,7 @@ class ViewBuilder private constructor(): Builder<Pane?>, EventHandlerIF {
      */
     enum class StageType(val sizing: Array<Float>, val insets: Insets, val runLater: Boolean) {
         // classes are ordered in a "z-level"-order, i.e. from closest to farthest from the primary stage
+        SPLASH (fullSizing, dialogInsets, true),
         LOGIN_PROMPT (promptSizing, dialogInsets, true),
         FORM (modalSizing, modalInsets, false),
         STATISTICS (modalSizing, modalInsets, false),
@@ -64,11 +65,12 @@ class ViewBuilder private constructor(): Builder<Pane?>, EventHandlerIF {
         val promptSizing = arrayOf(0.5F, 0.5F, 0.5F)
         val dialogSizing = arrayOf(0.8F, 0.7F, 0.6F)
         val modalSizing = arrayOf(0.9F, 0.8F, 0.7F)
+        val fullSizing = arrayOf(1.0F, 1.0F, 1.0F)
 
         val dialogInsets = Insets(30.0)
         val modalInsets = Insets(20.0)
 
-        var fontZoom: Float = 1.2F
+        var fontZoom: Float = 1.0F
 
         private val instance = ViewBuilder()
         fun singleton() = instance
@@ -82,10 +84,14 @@ class ViewBuilder private constructor(): Builder<Pane?>, EventHandlerIF {
     private lateinit var uiProviderFactory: UIProviderFactoryIF
     private var widthPx: Int = 400
     private var heightPx: Int = 400
-    internal val logger = Logger("ui")
+    internal val logger = Logger.singleton()
 
     private var layoutRoot: Sector? = null
 
+    private var splashStage: Stage = Stage().apply {
+        isResizable = false
+        initStyle(StageStyle.UNDECORATED)
+    }
     private var loginStage: Stage = Stage().apply { isResizable = false }
     private var formStage: Stage = Stage().apply { isResizable = true }
     private var statisticsStage: Stage = Stage().apply { isResizable = false }
@@ -147,22 +153,28 @@ class ViewBuilder private constructor(): Builder<Pane?>, EventHandlerIF {
     }
 
     /**
-     * Show a modal stage. Its owner will be the topmost showing one.
+     * Get an application stage
+     * @param type the type of the modal stage to use. relevant for the sizing
+     */
+    fun stage(type: StageType) = when (type) {
+        StageType.SPLASH -> splashStage
+        StageType.LOGIN_PROMPT -> loginStage
+        StageType.FORM -> formStage
+        StageType.LISTS,
+        StageType.STATISTICS -> statisticsStage
+        StageType.MESSAGE -> messageStage
+        StageType.SUGGEST_TEXT -> suggestTextStage
+    }
+
+    /**
+     * Show an application stage
      * @param type the type of the modal stage to use. relevant for the sizing
      * @param content the content to be shown
      */
     fun show(type: StageType, content: Pane) {
-        // select the modalStage to use
-        val modalStage = when (type) {
-            StageType.LOGIN_PROMPT -> loginStage
-            StageType.FORM -> formStage
-            StageType.LISTS,
-            StageType.STATISTICS -> statisticsStage
-            StageType.MESSAGE -> messageStage
-            StageType.SUGGEST_TEXT -> suggestTextStage
-        }
+        val stage = stage(type)
         // add the content
-        modalStage.scene = Scene(content.apply {
+        stage.scene = Scene(content.apply {
             padding = type.insets
             if (Config.singleton().debug)
                 border = AppColours.borderTest()
@@ -170,11 +182,11 @@ class ViewBuilder private constructor(): Builder<Pane?>, EventHandlerIF {
         // show the modal stage
         try {
             if ((type.runLater))
-                Platform.runLater { modalStage.show() }
+                Platform.runLater { stage.show() }
             else
-                modalStage.show()
+                stage.show()
         } catch (_: IllegalStateException) {
-            logger.log(LoggerSeverity.WARNING, "ViewBuilder.show()", "Failed to show $type")
+            logger.warning("ViewBuilder.show()", "Failed to show $type")
         }
     }
 
@@ -191,6 +203,7 @@ class ViewBuilder private constructor(): Builder<Pane?>, EventHandlerIF {
         if (type == StageType.FORM) modalPopupActive = false
         try {
             when (type) {
+                StageType.SPLASH -> splashStage.hide()
                 StageType.LOGIN_PROMPT -> loginStage.hide()
                 StageType.FORM -> formStage.hide()
                 StageType.STATISTICS,
@@ -199,7 +212,7 @@ class ViewBuilder private constructor(): Builder<Pane?>, EventHandlerIF {
                 StageType.SUGGEST_TEXT -> suggestTextStage.hide()
             }
         } catch (_: IllegalStateException) {
-            logger.log(LoggerSeverity.WARNING, "ViewBuilder.hide()", "Failed to show $type")
+            logger.warning("ViewBuilder.hide()", "Failed to show $type")
         }
     }
 
@@ -212,10 +225,14 @@ class ViewBuilder private constructor(): Builder<Pane?>, EventHandlerIF {
             else
                 config.getItem(".ui.profiles.dilbo.landscape").valueCsv()
         val uiItem = config.getItem(".ui.layouts.$layoutName")
-        val layoutRoot = Sector(uiItem, uiProviderFactory, null)
-        layoutRoot.setDimensions(widthPx, heightPx)
-        this.layoutRoot = layoutRoot
-        val main = layoutRoot.build()
+        try {
+            val layoutRoot = Sector(uiItem, uiProviderFactory, null)
+            layoutRoot.setDimensions(widthPx, heightPx)
+            this.layoutRoot = layoutRoot
+        } catch (e: Exception) {
+            logger.warning("ViewBuilder.build()", "exception raised $e, ${e.printStackTrace()}")
+        }
+        val main = layoutRoot?.build() ?: Pane()
         // for debugging purposes only
         // printViewHierarchy(main)
         return main

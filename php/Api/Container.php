@@ -314,7 +314,7 @@ class Container
         // create a new directory for a new client, if necessary
         $sizeFilename = "../../var/Run/contentSize";
         if (!file_exists($sizeFilename))
-            mkdir($sizeFilename);
+            mkdir($sizeFilename, recursive: true);
         $sizeFilename .= "/" . $userId;
 
         // read the collected size statistics for the last 14 days

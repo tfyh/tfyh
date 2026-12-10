@@ -14,6 +14,7 @@
 
 package org.tfyh.data
 
+import org.tfyh.control.Logger
 import org.tfyh.util.Language
 import kotlin.time.Clock
 
@@ -113,7 +114,11 @@ data class NoZoneDateTime(val dateTimeCleansed: String = ""): Comparable<NoZoneD
         const val MINUTES_PER_DAY = 1440 // 24 * 60
         const val MINUTES_PER_YEAR = 525600 // 365 days
 
-        fun twoChars(i: Int) = if (i < 10) "0$i" else i.toString()
+        fun twoChars(i: Int) = if (i < 0) {
+            Logger.singleton().warning("NoZoneDateTime.twoChars()", "negative hour, minute, or second replaced by zero")
+            "00"
+        }
+            else if (i < 10) "0$i" else i.toString()
 
         fun setClientToServerOffset(serverDateTime: String) {
             if (serverDateTime == "") {
@@ -172,7 +177,12 @@ data class NoZoneDateTime(val dateTimeCleansed: String = ""): Comparable<NoZoneD
             val parts = dateTimeCleansed.split(":")
             if (parts.size < 3)
                 return (Clock.System.now().toEpochMilliseconds() % 60000).toInt()
-            return (parts[2].toDouble() * 1000).toInt()
+            val seconds = try {
+                parts[2].toDouble()
+            } catch (_: NumberFormatException) {
+                0.0
+            }
+            return (seconds * 1000).toInt()
         }
 
         /**
@@ -240,9 +250,16 @@ data class NoZoneDateTime(val dateTimeCleansed: String = ""): Comparable<NoZoneD
          */
         fun nowAsString(): String {
             val nowClient = Clock.System.now().toEpochMilliseconds()
-            val nowServerMins = (nowClient / 60000).toInt() - clientToServerOffsetMins
-            val nowServerMillis = (nowClient % 60000).toInt() - clientToServerOffsetMillis
-            return epochToDateTimeString(nowServerMins, nowServerMillis)
+            // adjust values. The result may be negative.
+            val nowAdjustedMins = (nowClient / 60_000).toInt() - clientToServerOffsetMins
+            val nowAdjustedMillis = (nowClient % 60_000).toInt() - clientToServerOffsetMillis
+            // compute the resulting microtime which is always positive
+            val nowServerMicrotime = nowAdjustedMins * 60.0 + nowAdjustedMillis.toDouble() / 1000.0
+            // and split it into minutes and partial millis
+            val nowServerMillis = (nowServerMicrotime * 1000.0).toLong()
+            val nowServerMins = (nowServerMillis / 60_000).toInt()
+            val nowServerPartialMillis = (nowServerMillis % 60_000).toInt()
+            return epochToDateTimeString(nowServerMins, nowServerPartialMillis)
         }
 
         /**

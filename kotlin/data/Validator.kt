@@ -61,7 +61,7 @@ object Validator {
         when (a) {
             // start with simple cases: array equality
             is Array<*> -> if (b !is Array<*>) diff += i18n.t("Q3220i|A is an array, but B not...")
-            else -> // a is a single value
+            else -> // 'a' is a single value
                 if (b is Array<*>) diff += i18n.t("Bczhcw|A is a single value, but...")
                 // single values
                 else when (a) {

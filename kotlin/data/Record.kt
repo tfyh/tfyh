@@ -14,7 +14,8 @@
 
 package org.tfyh.data
 
-import org.tfyh.control.LoggerSeverity
+import org.tfyh.api.ApiHandler
+import org.tfyh.control.Logger
 import org.tfyh.util.I18n
 import org.tfyh.util.Language
 import org.tfyh.util.User
@@ -68,8 +69,7 @@ class Record (internal val item: Item) {
                 for (fieldItem in recordItem.getChildren()) {
                     if (fieldItem.name().startsWith("_")) {
                         if (!tablesRoot.hasChild(fieldItem.name()))
-                            Config.singleton().logger.log(
-                                LoggerSeverity.ERROR,
+                            Logger.singleton().error(
                                 "Record->readTables()",
                                 "The common field set is missing: " + fieldItem.name()
                             )
@@ -115,6 +115,59 @@ class Record (internal val item: Item) {
             record.parse(row, language)
             return record.values() // may be by reference, because $record is linked to nothing
         }
+
+        /**
+         * Fill a template string with available values. Use the uid to get the row's definition.
+         */
+        fun fill(template: String, row: Map<String, String>): String {
+
+            val config = Config.singleton()
+            var filled = template.replace("~\\", "\n")
+
+            // check special text
+            filled = filled.replace("{welcomeMessage}", ApiHandler.singleton().getWelcomeMessage())
+
+            // check for configuration path elements, whether a replacement is requested
+            var c1 = filled.indexOf ("{.")
+            var c2 = filled.indexOf ("}", c1)
+            while ((c1 >= 0) && (c2 >= 0)) {
+                val configPath = filled.substring (c1 + 1, c2)
+                val configItem = config.getItem(configPath)
+                if (configItem.isValid()) {
+                    filled = filled.substring(0, c1) + configItem.valueStr() + filled.substring(c2 + 1)
+                    c2 = 0
+                }
+                c1 = filled.indexOf("{.", c2)
+                c2 = filled.indexOf("}", c1)
+            }
+
+            // check for row fields next, whether a replacement is requested
+            if (row.isEmpty())
+                return filled
+            val uid = row["uid"] ?:
+            return filled
+            val tableName = Indices.singleton().getTableForUid(uid)
+            val recordItem = config.getItem(".tables.$tableName")
+            if (!recordItem.isValid())
+                return filled
+            val record = Record(recordItem)
+            record.parse(row, language = Language.CSV)
+
+            for (key in row.keys) {
+                val search = "{$key}"
+                if (filled.indexOf(search) >= 0) {
+                    val columnItem = recordItem.getChild(key)
+                    val toDisplay =
+                        if (columnItem != null)
+                            record.valueToDisplay(columnItem, config.language())
+                        else
+                            ""
+                    filled = filled.replace(search, toDisplay)
+                }
+            }
+            return filled
+        }
+
 
     }
 

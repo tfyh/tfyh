@@ -18,7 +18,7 @@ import org.tfyh.api.ApiHandler
 import org.tfyh.api.Transaction
 import org.tfyh.control.EventQueue
 import org.tfyh.control.EventType
-import org.tfyh.control.LoggerSeverity
+import org.tfyh.control.Logger
 
 class SettingsLoader {
 
@@ -58,7 +58,7 @@ class SettingsLoader {
             if (fileIsInvalid) {
                 localCache?.removeItem(fileName)
                 localCache?.removeItem("$fileName.modified")
-                Config.singleton().logger.log(LoggerSeverity.ERROR,
+                Logger.singleton().error(
                     "SettingsLoader.invalidConfigurationFile()",
                     "Invalid configuration file " + fileName + ". Starts with '" +
                             contents.substring(0, 100) + " ...'." + "The file was removed.")

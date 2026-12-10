@@ -120,7 +120,7 @@ class FileHandler
             } else
                 return $i18n->t("5qjixH|#Error: Target directory...", $dirPath);
         }
-        mkdir($dirPath);
+        mkdir($dirPath, recursive: true);
 
         $zip = new ZipArchive();
         $resource = $zip->open($zipPath);

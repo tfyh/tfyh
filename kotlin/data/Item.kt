@@ -14,7 +14,7 @@
 
 package org.tfyh.data
 
-import org.tfyh.control.LoggerSeverity
+import org.tfyh.control.Logger
 import org.tfyh.util.I18n
 import org.tfyh.util.Language
 import kotlin.math.abs
@@ -23,17 +23,18 @@ import kotlin.math.abs
 class Item private constructor(parentItemSetter: Item?, definition: Map<String, String>,
                                private var source: String) {
 
+    private val logger = Logger.singleton()
     private val nameSetter = definition["_name"] ?: "missing_name"
     private val _name =
         if (PropertyName.valueOfOrInvalid(nameSetter) !== PropertyName.INVALID) {
             val errorMessage = "Forbidden child name $nameSetter detected at " +
                     (parentItemSetter?.fullPath() ?: "???") + ". Aborting."
-            Config.singleton().logger.log(LoggerSeverity.ERROR, "Item.constructor", errorMessage)
+            logger.error("Item.constructor", errorMessage)
             "forbidden_$nameSetter"
         } else if (discouragedNames.indexOf(nameSetter) >= 0) {
             val errorMessage = "Discouraged child name " + nameSetter + " detected at " +
                     (parentItemSetter?.fullPath() ?: "???") + ". Changed to " + nameSetter + "!"
-            Config.singleton().logger.log(LoggerSeverity.ERROR, "Item.constructor", errorMessage)
+            logger.error("Item.constructor", errorMessage)
             "$nameSetter!"
         } else
             nameSetter
@@ -296,7 +297,7 @@ class Item private constructor(parentItemSetter: Item?, definition: Map<String, 
             current = current.parent()
             if (passed.contains(current.path())) {
                 val recursionPath = current.name() + "(#recursion#)." + path
-                Config.singleton().logger.log(LoggerSeverity.ERROR, "Item.getPath()",
+                logger.error("Item.getPath()",
                     "Recursion detected in configuration. Please correct: $recursionPath"
                 )
                 return recursionPath

@@ -99,7 +99,7 @@ class Sessions
         foreach ($sessionsItem->getChildren() as $sessionConfigItem)
             $this->settings[$sessionConfigItem->name()] = $sessionConfigItem->value();
         if (!file_exists(self::$sessionsDir))
-            mkdir(self::$sessionsDir);
+            mkdir(self::$sessionsDir, recursive: true);
         $this->initSecurity();
         file_put_contents(self::$sessionsDir . "/php_security.log", $this->logSecurity());
         $this->clear();

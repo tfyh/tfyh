@@ -17,12 +17,13 @@ package org.tfyh.api
 import org.tfyh.api.ApiHandler.Companion.API_VERSION
 import org.tfyh.api.ApiHandler.Companion.MESSAGE_SEPARATOR_STRING
 import org.tfyh.api.ApiHandler.Companion.MS_REPLACEMENT_STRING
-import org.tfyh.control.LoggerSeverity
-import org.tfyh.data.Codec
 import org.tfyh.control.EventQueue
 import org.tfyh.control.EventType
+import org.tfyh.control.Logger
 import org.tfyh.control.PM
+import org.tfyh.data.Codec
 import org.tfyh.util.I18n
+import kotlin.time.Clock
 
 /**
  * The API container class providing container transmission check an error handling,
@@ -160,6 +161,24 @@ class Container private constructor() {
         cParsingError = ""
     }
 
+    /**
+     * Remove all transactions from the container if some are stuck for more than a third of the session keep alive
+     * period at the front to trigger retry.
+     */
+    fun clearForRetry(keepAlivePeriod: Int) {
+        if (transactions.isEmpty())
+            return
+        val tx = transactions.first()
+        val now = Clock.System.now().toEpochMilliseconds()
+        // wait for at least
+        if ((now - tx.sentAt) < (keepAlivePeriod * ApiHandler.CLEAR_CONTAINER_PER_KEEP_ALIVE_PERIOD))
+            return
+        Logger.singleton().warning("Container.clearForRetry()",
+            "Cleared ${transactions.size} transactions from the container for retry")
+        for (tx in transactions)
+            tx.sentAt = 0L
+        transactions.clear()
+    }
 
     /**
      * Build the API base64 String for this container including the container ID and the credentials.
@@ -184,13 +203,12 @@ class Container private constructor() {
                 txPayload += ";" + key + ";" + Codec.encodeCsvEntry(value)
             }
             containerPayload += txHeader + txPayload + MESSAGE_SEPARATOR_STRING
-            apiHandler.log(LoggerSeverity.DEBUG, "tx content",
+            apiHandler.logger.debug("tx content",
                 txHeader + ": " + Codec.apiEncode(containerHeader + txHeader + txPayload))
         }
         containerPayload = containerPayload.substring(0, containerPayload.length - MESSAGE_SEPARATOR_STRING.length)
         val base64api = Codec.apiEncode(containerHeader + containerPayload)
-        apiHandler.log(
-            LoggerSeverity.DEBUG, "ApiHandler.buildContainer",
+        apiHandler.logger.debug("ApiHandler.buildContainer",
              "Container built: " + transactions.size + " transactions in " + base64api.length + " base64 characters")
         return base64api
     }
@@ -200,7 +218,7 @@ class Container private constructor() {
      * failed and remove the transactions from the container to unblock the queue
      */
     fun setFailedAndRemoveAllTransactions() {
-        ApiHandler.singleton().log(LoggerSeverity.ERROR,
+        ApiHandler.singleton().logger.error(
             "Container.setFailedAndRemoveAllTransactions()",
             "Container #$cID failed: $cResultMessage. Invalidating all transactions.")
         transactions.forEach {
@@ -270,9 +288,9 @@ class Container private constructor() {
                     apiHandler.setCredentials(-1, "")
                     val isUnknownClient = (cResultCode == ResultType.UNKNOWN_CLIENT.result.code)
                     val previousErrors = if (isUnknownClient)
-                        I18n.singleton().t("Error: User unknown")
+                        I18n.singleton().t("s8rbzg|Error: User unknown")
                     else
-                        I18n.singleton().t("Error: User authentication failed")
+                        I18n.singleton().t("WLGgJD|Error: User authenticati...")
                     EventQueue.append(type = EventType.API_EVENT,
                         name = "login", message = previousErrors)
                 }
@@ -308,25 +326,27 @@ class Container private constructor() {
         apiHandler.setLastContainerResult(ResultType.RESPONSE_SUCCESSFULLY_PARSED.result)
         val txResponsesAsList = txcBody.split(MESSAGE_SEPARATOR_STRING)
         for (i in txResponsesAsList.indices) {
-            if (txResponsesAsList[i].isNotEmpty()) {
-                val tx = transactions[i]
-                val timestamp3 = PM.start("Container.processResponse() process $i: ${tx.type} - ${tx.tableName}")
-                // the result code may already have been set by a container error
-                if (tx.resultCode > 40)
-                    tx.handleError()
-                else {
-                    tx.parseResponse(txResponsesAsList[i])
+            try {
+                if (txResponsesAsList[i].isNotEmpty()) {
+                    val tx = transactions[i]
+                    val timestamp3 = PM.start("Container.processResponse() process $i: ${tx.type} - ${tx.tableName}")
+                    // the result code may already have been set by a container error
                     if (tx.resultCode > 40)
                         tx.handleError()
                     else {
-                        tx.processTransaction()
-                        if (tx.resultCode >= 40)
+                        tx.parseResponse(txResponsesAsList[i])
+                        if (tx.resultCode > 40)
                             tx.handleError()
+                        else {
+                            tx.processTransaction()
+                            if (tx.resultCode >= 40)
+                                tx.handleError()
+                        }
                     }
+                    apiHandler.removeTxFromPending(tx)
+                    timestamp3?.end()
                 }
-                apiHandler.removeTxFromPending(tx)
-                timestamp3?.end()
-            }
+            } catch (e: Exception) { Logger.singleton().warning("Container.processResponse()","Exception raised $e: ${e.printStackTrace()}") }
         }
         timestamp?.end()
         // remove all transactions from the container. If a transaction was not contained in the response
@@ -341,12 +361,10 @@ class Container private constructor() {
      */
     fun logResponseError(caller: String, result: Result) {
         if (result.isPermanentError)
-            apiHandler.log(
-                LoggerSeverity.ERROR, caller,
+            apiHandler.logger.error(caller,
                 "Container failed permanently. ${transactions.size} transactions affected. Reason: " + result.message)
         else
-            apiHandler.log(
-                LoggerSeverity.WARNING, "ApiHandler.handleHttpsError",
+            apiHandler.logger.warning("ApiHandler.handleHttpsError",
                 "Container failed temporarily. Will retry. Reason: " + result.message)
     }
 

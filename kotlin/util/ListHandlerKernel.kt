@@ -14,13 +14,8 @@
 
 package org.tfyh.util
 
-import org.tfyh.control.LoggerSeverity
-import org.tfyh.data.Codec
-import org.tfyh.data.Config
-import org.tfyh.data.DataBase
-import org.tfyh.data.Item
-import org.tfyh.data.Record
-import org.tfyh.data.Table
+import org.tfyh.control.Logger
+import org.tfyh.data.*
 import org.tfyh.data.Table.Comparison
 
 @Suppress("Unused")
@@ -111,14 +106,14 @@ class ListHandlerKernel(
         }
 
         // Parse the current list's definition
-        val logger = Config.singleton().logger
+        val logger = Logger.singleton()
         val currentListDefinition = listDefinitions.getOrNull(currentListIndex) ?: mutableMapOf()
         val config = Config.singleton()
         if (currentListDefinition.isNotEmpty()) {
             tableName = currentListDefinition["table"] ?: ""
             recordItem = config.getItem(".tables.$tableName")
             if (! recordItem.isValid())
-                logger.log(LoggerSeverity.ERROR, "ListHandlerKernel __construct()",
+                logger.error("ListHandlerKernel __construct()",
                     "List of '" + this.set + "' asks for undefined table: " + this.tableName)
             record = Record(recordItem)
             parseOptions(currentListDefinition["options"] ?: "")
@@ -131,13 +126,13 @@ class ListHandlerKernel(
                 else
                     columnsParsingErrors += "Invalid column name $column in list definition, "
             if (columnsParsingErrors.isNotEmpty())
-                logger.log(LoggerSeverity.ERROR, "ListHandlerKernel __construct()",
+                logger.error("ListHandlerKernel __construct()",
             "List of '" + this.set + "' with definition errors: " + columnsParsingErrors)
         } else {
             tableName = ""
             recordItem = config.invalidItem
             record = Record(recordItem)
-            logger.log(LoggerSeverity.ERROR, "ListHandlerKernel __construct()",
+            logger.error("ListHandlerKernel __construct()",
                 "Undefined list of set '" + this.set + "' called: " + nameOrDefinition)
         }
     }

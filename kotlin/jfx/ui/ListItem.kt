@@ -47,6 +47,9 @@ data class ListItem (
         fun listItem() = listItem
     }
 
+    // the relative size of the front and end item compared to the font size
+    private val iconZoom = 1.15
+
     private val simple = (Config.singleton().uiComplexity == 1)
     var listItemBox = ListItemBox(uid, this, AppDimensions.SMALL_SPACING)
     private val listItemText =
@@ -66,21 +69,20 @@ data class ListItem (
                         CornerRadii(AppDimensions.SMALL_SPACING), null
                     )
                 )
-            else if (evenRow)
-                Background(BackgroundFill(Paint.valueOf(AppColours.hex(AppColours.background_table_even_rows)),
-                    CornerRadii(AppDimensions.SMALL_SPACING), null))
             else
-                AppColours.backgroundTransparent()
+                AppColours.background(if (evenRow) AppColours.background_table_even_rows
+                    else AppColours.background_body)
+
         val imageView = if (frontIcon == AppDrawables.emptyImage) null
             else ImageView(frontIcon).apply {
-                                fitWidth = AppDimensions.P_FONT_SIZE * ViewBuilder.fontZoom
+                                fitWidth = AppDimensions.P_FONT_SIZE * ViewBuilder.fontZoom * iconZoom
                                 isPreserveRatio = true
                             }
         val spacer = Region()
         HBox.setHgrow(spacer, Priority.ALWAYS)
         val endImageView = if (frontIcon == AppDrawables.emptyImage) null
             else ImageView(endIcon).apply {
-                                fitWidth = AppDimensions.P_FONT_SIZE * ViewBuilder.fontZoom
+                                fitWidth = AppDimensions.P_FONT_SIZE * ViewBuilder.fontZoom * iconZoom
                                 isPreserveRatio = true
                             }
 

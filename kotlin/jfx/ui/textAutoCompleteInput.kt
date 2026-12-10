@@ -16,13 +16,11 @@ package org.tfyh.jfx.ui
 
 import javafx.collections.FXCollections
 import javafx.scene.control.ComboBox
-import javafx.scene.control.Tooltip
 import javafx.scene.layout.Background
 import javafx.scene.layout.Border
 import javafx.scene.layout.Pane
 import javafx.scene.layout.VBox
 import javafx.util.StringConverter
-import org.tfyh.data.Config
 import org.tfyh.jfx.design.AppColours
 import org.tfyh.jfx.design.AppFonts
 
@@ -34,16 +32,16 @@ fun textAutoCompleteInput(formField: FormField, allowFreeText: Boolean = true): 
             }
         else
             ComboBox<String>().apply {
-            items = FXCollections.observableArrayList(formField.options.keys)
-            // The converter will not be used, resolving of the technical value will be performed during form validation.
-            value = formField.preset
-            prefWidth = formField.parentForm.getFieldWidth(formField.columnsSpan).toDouble()
-            border = Border(AppColours.textBorderStroke())
-            background = Background(AppColours.textBackgroundFill())
-            tooltip = Tooltip(formField.item.description().ifEmpty { formField.label })
-            converter = object : StringConverter<String?>() {
-                override fun toString(`object`: String?): String? { return `object` }
-                override fun fromString(string: String?): String? { return string }
+                items = FXCollections.observableArrayList(formField.options.keys)
+                // The converter will not be used, resolving of the technical value will be performed during form validation.
+                value = formField.preset
+                formField.initialiseTextInputControl(editor)
+                prefWidth = formField.parentForm.getFieldWidth(formField.columnsSpan).toDouble()
+                border = Border(AppColours.textBorderStroke())
+                background = Background(AppColours.textBackgroundFill())
+                converter = object : StringConverter<String?>() {
+                    override fun toString(`object`: String?): String? { return `object` }
+                    override fun fromString(string: String?): String? { return string }
             }
         }
     if (formField.options.isEmpty())
@@ -51,14 +49,14 @@ fun textAutoCompleteInput(formField: FormField, allowFreeText: Boolean = true): 
 
     input.focusedProperty().addListener { _, _, focused ->
         if (!focused) {
+            if (input is ComboBox<*>)
+                formField.entered.value =
+                    if (input.value is String) (input.value as String) else ""
             formField.notifyOnFocusLost()
         }
     }
 
-    return VBox(AppLabel(formField.label, formField.item, AppFonts.small.size), input).apply {
-        if (Config.singleton().debug)
-            background = AppColours.backgroundTest()
-    }
+    return VBox(AppLabel(formField.label, formField.item, AppFonts.small.size), input)
 }
 
 

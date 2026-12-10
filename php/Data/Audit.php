@@ -15,6 +15,7 @@
 
 namespace Data;
 
+use Control\Runner;
 use Control\Users;
 
 /**
@@ -67,7 +68,7 @@ class Audit
                 $this->setDirectoriesAccessRights("$dir/$dirFile", $level + 1, $reportStatus);
             }
         }
-   }
+    }
 
     /**
      * Execute the full audit and log the result to "../../var/Log/audit.log"
@@ -75,14 +76,19 @@ class Audit
     public function runAudit(): void
     {
         $config = Config::getInstance();
+
         // Header
         $actual_link = (isset($_SERVER['HTTPS']) && $_SERVER['HTTPS'] === 'on' ? "https" : "http") .
             "://$_SERVER[HTTP_HOST]$_SERVER[REQUEST_URI]";
         $this->auditLog = date("Y-m-d H:i:s") . ": Starting audit '" .
             $config->appName . "' at '" . $actual_link . "', version '" . $config->appVersion . "'\n";
+        $currentServerVersion = intval(Runner::getInstance()->getCurrentApplicationVersion("Audit.php"));
+        if ($currentServerVersion != $config->appVersion)
+            $this->auditLog .= "NOT up to date. Current server version is $currentServerVersion.\n";
+        else
+            $this->auditLog .= "up to date.\n";
 
         // Check web server directory access settings
-        $this->auditLog .= "Starting audit at: " . date("Y-m-d H:i:s") . "\n";
         $auditWarnings = "";
 
         // Check and adjust access to forbidden directories

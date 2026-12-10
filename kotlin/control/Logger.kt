@@ -14,24 +14,68 @@
 
 package org.tfyh.control
 
+import javafx.application.Platform
 import org.tfyh.data.Config
 import org.tfyh.data.Formatter
 import org.tfyh.data.ParserName
 import org.tfyh.util.Language
 import kotlin.time.Clock
 
-class Logger(
-    private val logName: String) {
+class Logger private constructor() {
 
     companion object {
+
         const val CACHE_PATH = "Log"
         const val INDENT = "...:...:...:...!...:...:...:...!"
+
+        private val instance = Logger()
+        fun singleton() = instance
     }
 
     private val logFileSize = 1048576
     private var log: MutableList<String> = mutableListOf()
 
-    fun log(severity: LoggerSeverity, caller: String, message: String, level: Int = 0) {
+    fun init(logName: String, applicationConsole: (String) -> Unit) {
+        this.logName = logName
+        this.applicationConsole = applicationConsole
+    }
+    fun setConsole(applicationConsole: (String) -> Unit) {
+        this.applicationConsole = applicationConsole
+    }
+    fun resetConsole() {
+        this.applicationConsole = { s -> println(s) }
+    }
+    private var logName: String = "log"
+    private var applicationConsole: (String) -> Unit = { s -> println(s) }
+
+    fun debug(caller: String, message: String) {
+        Platform.runLater {
+            log(LoggerSeverity.DEBUG, caller, message)
+        }
+    }
+    fun immediate(caller: String, message: String) {
+        log(LoggerSeverity.INFO, caller, message)
+    }
+    fun info(caller: String, message: String) {
+        Platform.runLater {
+            log(LoggerSeverity.INFO, caller, message)
+        }
+    }
+    fun warning(caller: String, message: String) {
+        Platform.runLater {
+            log(LoggerSeverity.WARNING, caller, message)
+        }
+    }
+    fun error(caller: String, message: String) {
+        Platform.runLater {
+            log(LoggerSeverity.ERROR, caller, message)
+        }
+    }
+    fun fatal(caller: String, message: String) {
+        log(LoggerSeverity.ERROR, caller, message)
+    }
+
+    private fun log(severity: LoggerSeverity, caller: String, message: String, level: Int = 0) {
         if (severity == LoggerSeverity.DEBUG && !Config.singleton().debug)
             return
         val now = Clock.System.now()
@@ -44,7 +88,7 @@ class Logger(
             Formatter.format(now, ParserName.DATETIME, Language.EN) +
                 "- $severity by $caller: $message"
         if (severity != LoggerSeverity.PERFORMANCE)
-                println(logLine)
+            applicationConsole(logLine)
         log += logLine
 
         val localCache = Config.singleton().getLocalCache() ?: return

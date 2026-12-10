@@ -16,7 +16,6 @@ package org.tfyh.api
 
 import org.tfyh.api.ApiHandler.Companion.MESSAGE_SEPARATOR_STRING
 import org.tfyh.api.ApiHandler.Companion.MS_REPLACEMENT_STRING
-import org.tfyh.control.LoggerSeverity
 import org.tfyh.data.Codec
 import org.tfyh.data.DataBase
 import org.tfyh.data.Ids
@@ -227,7 +226,8 @@ data class Transaction(
         val gracePeriod = 240 * 3_600_000L // 10 days in milliseconds
         if ((cachePath == ApiHandler.CACHE_PATH_DONE)
             || (cachePath == ApiHandler.CACHE_PATH_FAILED)) {
-            for (cached in localCache.keys())
+            val cacheKeys = localCache.keys().toList() // copy the key to avoid a co-modification exception
+            for (cached in cacheKeys)
                 if (cached.startsWith(cachePath)) {
                     val cachedTx = readStored(localCache.getItem(cached))
                     if ((cachedTx == null) || (cachedTx.sentAt < (now - gracePeriod)))
@@ -281,8 +281,7 @@ data class Transaction(
             }
         }
         this.closedAt = Clock.System.now().toEpochMilliseconds()
-        apiHandler.log(
-            LoggerSeverity.INFO, "Transaction.processTransaction()",
+        apiHandler.logger.info( "Transaction.processTransaction()",
             "#$transactionId $type $tableName [${apiHandler.pendingQueueSize()}]: " +
                     resultType.result.message
         )
@@ -294,8 +293,7 @@ data class Transaction(
     }
 
     fun handleError() {
-        apiHandler.log(
-            LoggerSeverity.ERROR, "Transaction.handleError()",
+        apiHandler.logger.error("Transaction.handleError()",
             "tx-$transactionId $type $tableName failed: $resultCode $resultMessage.")
         callBack(this)
     }
@@ -306,8 +304,7 @@ data class Transaction(
     private fun onSessionResponse () : ResultType {
         if (tableName != "close") {
             apiHandler.onSessionResponse(resultMessage)
-            apiHandler.log(
-                LoggerSeverity.INFO, "ApiHandler.onSessionResponse()",
+            apiHandler.logger.info( "ApiHandler.onSessionResponse()",
                 apiHandler.getWelcomeMessage().replace("\n", " // ")
             )
         }

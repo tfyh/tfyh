@@ -32,11 +32,15 @@ $runner = Runner::getInstance();
 $dbc = DatabaseConnector::getInstance();
 $i18n = I18n::getInstance();
 $config = Config::getInstance();
+$config->load();
+$appName = $config->appName;
 
-// Source Code path.
-$versionInstalled = (file_exists("../public/version")) ? file_get_contents("../public/version") : "???";
-$versionInstalledOn = (file_exists("../public/version")) ? filemtime("../public/version") : 0;
-$currentVersion = $runner->getCurrentApplicationVersion("upgrade.php");
+// checking the current installation
+$installedPath = "../../usr/installed";
+$currentLocalPath = "$installedPath/current";
+$previousLocalPath = "$installedPath/previous";
+$currentServerVersion = intval($runner->getCurrentApplicationVersion("upgrade.php"));
+$config->localApplicationVersion();
 
 // ===== start page output
 echo $runner->pageStart();
@@ -44,21 +48,25 @@ echo $runner->pageStart();
 if (! isset($_GET["upgrade"])) {
     echo "<h3>" . $i18n->t("w2PJel|Upgrade of the %1 applic...", $config->getItem(".framework.app.name")->valueStr()) . "</h3>";
     echo "<p>" . $i18n->t("YYlWr8|The upgrade unpacks the ...") . "</p>";
-    if (strlen($currentVersion) == 0)
+    if ($currentServerVersion == 0)
         echo "<h4>" . $i18n->t("BwU3GN|No server version found....") . "</h4>";
-    echo "<p>" . $i18n->t("ZC5KSz|Currently installed:") . " <b>" . $versionInstalled . "</b><br>" .
+    else
+        echo "<p>" . $i18n->t("Current version at server") . " <b>" . $currentServerVersion . "</b></p>";
+    echo "<p>" . $i18n->t("ZC5KSz|Currently installed:") . " <b>" . $config->appFileArchive . "</b><br>" .
         $i18n->t("qC9XHB|Installed on:") . " <b>" . Formatter::microTimeToString(
-            floatval($versionInstalledOn), $config->language()) . "</b></p>";
-    echo "<p>" . $i18n->t("Current version at server") . " <b>" . $currentVersion . "</b></p>";
+            floatval(filemtime($config->appFileArchive)), $config->language()) . "</b></p>";
     echo "<p>" . $i18n->t("9dBgWW|An upgrade cannot be und...") . "</p>";
     echo "<p>" . $i18n->t("d0xnMU|Please note: the process...") . "</p>";
-    echo "<form action='?upgrade=1' method='post'>\n <input type='submit' class='formButton' value='" .
-             $i18n->t("M4MjRw|Update to version - %1", $currentVersion) . "' /> </form>";
+    if ($currentServerVersion > $config->appFileArchive) {
+        echo "<form action='?upgrade=1' method='post'>\n <input type='submit' class='formButton' value='" .
+            $i18n->t("M4MjRw|Update to version - %1", $currentServerVersion) . "' /> </form>";
+    } else
+        echo "<p>" . $i18n->t("Your server is up to date.") . "</p>";
 } else {
     
     $upgradePath = $config->getItem(".framework.app.upgrade_url")->valueStr();
-    $appName = $config->appName;
-    $appSourcePath =  $upgradePath . "/$appName.zip";
+    $appSourceName = $appName . $currentServerVersion . ".zip";
+    $appSourcePath =  $upgradePath . "/" . $appSourceName;
 
     // check loaded modules
     // ==============================================================================================
@@ -89,30 +97,24 @@ if (! isset($_GET["upgrade"])) {
     // fetch program source
     // ==============================================================================================
     echo "<p>" . $i18n->t("Bwa5WS|Loading the source code ...") . ": " . $appSourcePath . " ...<br>";
-    file_put_contents("src.zip", file_get_contents($appSourcePath));
-    echo " ... " . $i18n->t("HAqb4l|completed. File size") . ": " . filesize("src.zip") . ".</p>";
-    if (filesize("src.zip") < 1000) {
+    file_put_contents($appSourceName, file_get_contents($appSourcePath));
+    $archiveSize = filesize($appSourceName);
+    echo " ... " . $i18n->t("HAqb4l|completed. File size") . ": " . $archiveSize . ".</p>";
+    if ($archiveSize < 1000) {
         echo "<p>" . $i18n->t("uuZ8U8|The size of the source c...") . "</p></body></html>";
         exit(); // really exit. No test case left over.
     }
-    
-    // read settings, will be used as cache
-    // ==============================================================================================
-    echo "<p>" . $i18n->t("iM0FxL|Saving the existing conf...") . "</p>";
-    $pathsToSave = [ "Config/db", "Config/tenant", "resources/app-colors.txt" ];
-    $settings = [];
-    foreach ($pathsToSave as $pathToSave)
-        if (file_exists("../$pathToSave"))
-            $settings[$pathToSave] = file_get_contents("../$pathToSave");
 
     // Open zip archive
     // ==============================================================================================
     echo "<p>" . $i18n->t("NgKZWV|Checking code archive") . " ... ";
+    // move archive to usr path
+    rename($appSourceName, $installedPath . "/" . $appSourceName);
     $zip = new ZipArchive();
-    $res = $zip->open('src.zip');
+    $res = $zip->open($installedPath . "/" . $appSourceName);
     if ($res !== TRUE) {
         echo $i18n->t("7rViLS|Opening the code archive...") . "</p>";
-        unlink("src.zip");
+        unlink($installedPath . "/" . $appSourceName);
         $runner->endScript();
     }
 
@@ -120,43 +122,25 @@ if (! isset($_GET["upgrade"])) {
     // ==============================================================================================
     echo "<p>" . $i18n->t("rve23X|Deleting old code") . " ...<br>";
     // delete other code
-    $toplevelDirs = scandir("..");
+    $toplevelDirs = scandir("../..");
     foreach ($toplevelDirs as $topLevelDir) {
-        $delete = str_starts_with($topLevelDir, "_") || str_starts_with($topLevelDir, "js")
-            || ((strcmp(strtolower($topLevelDir), $topLevelDir) != 0) && ($topLevelDir != "Log") && ($topLevelDir != "Uploads"));
-        if ($delete) {
+        $keep = in_array($topLevelDir, ["..", ".", "usr", "var"]);
+        if (!$keep) {
             echo $topLevelDir . " ... ";
-            FileHandler::rrmdir($topLevelDir);
+            FileHandler::rrmdir("../..$topLevelDir");
         }
     }
     echo "<br>" . $i18n->t("ag2Cwk|Done") . "</p>";
     
-    // Unpack source files
+    // Unpack source files and move the source archives
     // ==============================================================================================
     echo "<p>" . $i18n->t("GuEiQo|Unpacking and copying th...") . "</p>";
-    $zip->extractTo('..');
+    $zip->extractTo("../..");
     $zip->close();
-
-    // Remove obsolete files
-    // ==============================================================================================
-    echo "<p>" . $i18n->t("B9Tygk|removing files that are ...") . "<br>";
-    $app_remove_files = $config->getItem("remove_files")->value();
-    if (!is_array($app_remove_files))
-        $app_remove_files = [];
-    foreach ($app_remove_files as $app_remove_file) {
-        if (file_exists("$app_remove_file")) {
-            echo " --> " . $app_remove_file . "<br>";
-            unlink($app_remove_file);
-        }
-    }
-    echo $i18n->t('vp2UUx|ready.') . '</p>';
-    unlink("src.zip");
-
-    // restore settings
-    // ==============================================================================================
-    echo "<p>" . $i18n->t("AmEL6s|restoring the existing c...") . " ...</p>";
-    foreach ($settings as $pathToSave => $setting)
-        file_put_contents("../$pathToSave", $setting);
+    // current to previous
+    rename($currentLocalPath . "/" . $config->appFileArchive, $previousLocalPath . "/" . $config->appFileArchive);
+    // installed to current
+    rename($installedPath . "/" . $appSourceName, $currentLocalPath . "/" . $appSourceName);
 
     // Set directory access rights and audit the upgrade result.
     // ==============================================================================================

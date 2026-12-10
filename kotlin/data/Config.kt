@@ -17,7 +17,6 @@ package org.tfyh.data
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import org.tfyh.control.Logger
-import org.tfyh.control.LoggerSeverity
 import org.tfyh.util.I18n
 import org.tfyh.util.Language
 import org.tfyh.util.ResProviderIF
@@ -64,9 +63,10 @@ class Config private constructor() {
          * is used to represent the "null"-type item to avoid setting any item to null.
          */
         private val invalidItemDefinition = mapOf("_path" to "#none", "_name" to "invalid", "item_label" to "invalid item", "value_type" to "none" )
-        private val instance = Config()
 
+        private val instance = Config()
         fun singleton() = instance
+
         // no Kotlin implementation
         @Suppress("Unused")
         fun getModified(): String = ""
@@ -84,7 +84,7 @@ class Config private constructor() {
     var localFilePath: String = File(".").canonicalPath ?: "null"
 
     private var language: Language = Language.EN
-    internal val logger = Logger("config")
+    private val logger = Logger.singleton()
     private var localCache : LocalCacheIF? = null
     var debug = false
 
@@ -157,7 +157,7 @@ class Config private constructor() {
                 }
             } else {
                 // plugins and flavours have a subdirectory per plugin and flavour
-                val localCacheKeyCopy = localCache?.keys() ?: listOf()
+                val localCacheKeyCopy = localCache?.keys()?.toList() ?: listOf()
                 for (key in localCacheKeyCopy) {
                     if (key.startsWith("Config/$settingsDir") && key.endsWith(branchName))
                         rootToUse.readSourceFile(key)
@@ -185,7 +185,7 @@ class Config private constructor() {
                     lc.setItem(lcPath, resProvider.readBytes("Config/packaged/$settingsFile").decodeToString())
                 } catch (_: Exception) {
                     currentCoroutineContext().ensureActive()
-                    logger.log(LoggerSeverity.ERROR, "Config.load()", "Missing packaged settings file: $settingsFile")
+                    logger.error("Config.load()", "Missing packaged settings file: $settingsFile")
                     lc.setItem(lcPath, "")
                 }
         }

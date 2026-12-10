@@ -134,7 +134,7 @@ class DatabaseConnector
     {
         $this->cfg = [];
         // Read database settings
-        $settingsDb = "../../Config/db";
+        $settingsDb = "../../usr/Config/db";
         if (file_exists($settingsDb)) {
             // read database connection configuration first
             $cfgStrBase64 = file_get_contents($settingsDb);

@@ -21,23 +21,18 @@ import io.ktor.client.request.*
 import io.ktor.client.request.forms.*
 import io.ktor.client.statement.*
 import io.ktor.http.*
+import javafx.application.Platform
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.runBlocking
 import org.tfyh.api.Container.ResultType
-import org.tfyh.control.Event
-import org.tfyh.control.EventHandlerIF
-import org.tfyh.control.Logger
-import org.tfyh.control.LoggerSeverity
+import org.tfyh.control.*
 import org.tfyh.data.Codec
 import org.tfyh.data.Config
 import org.tfyh.data.LocalCacheIF
 import org.tfyh.data.NoZoneDateTime
-import org.tfyh.control.EventQueue
-import org.tfyh.control.Cron
-import org.tfyh.control.EventType
-import org.tfyh.control.PM
+import org.tfyh.jfx.ui.ViewBuilder
 import org.tfyh.util.User
 import kotlin.math.min
 import kotlin.time.Clock
@@ -70,6 +65,11 @@ class ApiHandler private constructor(): Cron.Receiver, EventHandlerIF {
         private const val API_PAUSE_AFTER_TIMEOUT_MILLIS = 10000L
         private const val TX_COUNT_PER_CONTAINER = 10
 
+        // the fraction of the keep alive period after which the session shall be refreshed
+        private const val REFRESH_SESSION_PER_KEEP_ALIVE_PERIOD = 0.5
+        // the fraction of the keep alive period after which the container shall be cleared, if not empty
+        const val CLEAR_CONTAINER_PER_KEEP_ALIVE_PERIOD = 0.2
+
         private val instance = ApiHandler()
         fun singleton() = instance
     }
@@ -81,6 +81,7 @@ class ApiHandler private constructor(): Cron.Receiver, EventHandlerIF {
 
     private var apiServerUrl: String = ""
 
+    private var inBootstrap = true
     private var started = false
     fun setStarted(started: Boolean) { this.started = started }
     // the apiSessionId will be provided by the server. It may contain the user password in plain
@@ -129,8 +130,7 @@ class ApiHandler private constructor(): Cron.Receiver, EventHandlerIF {
     fun getLocalCache() = localCache
     fun setLocalCache(localCache : LocalCacheIF) { this.localCache = localCache }
 
-    private val logger = Logger("api")
-    fun log(severity: LoggerSeverity, caller: String, message: String) = logger.log(severity, caller, message)
+    internal val logger = Logger.singleton()
 
     fun getUrl() = apiServerUrl
     fun setServerUrl(urlSetter: String) {
@@ -140,15 +140,24 @@ class ApiHandler private constructor(): Cron.Receiver, EventHandlerIF {
         if ((apiServerUrl == "http://127.0.0.1") || (apiServerUrl == "http://localhost"))
             apiServerUrl = localCache.localhostUrl() // this replaces the localhost for emulators
     }
+    private var serverTimeZone: String = "unknown"
+    fun getServerTimeZone() = serverTimeZone
 
     fun getApiStatus(): ApiStatusEnum {
         return when (lastContainerResult.code) {
             20, 22 ->
-                if (pendingQueue.isNotEmpty()) ApiStatusEnum.BUSY
+                if (pendingQueue.isNotEmpty()) {
+                    if (paused < Clock.System.now().toEpochMilliseconds())
+                        ApiStatusEnum.BUSY
+                    else
+                        ApiStatusEnum.ALERT
+                }
                 else ApiStatusEnum.IDLE
             else -> ApiStatusEnum.ALERT
         }
     }
+
+    fun getLastContainerResult() = lastContainerResult
 
     /**
      * Set the credentials. Use the apiUserId and the apiSessionId var to store the password.
@@ -216,7 +225,9 @@ class ApiHandler private constructor(): Cron.Receiver, EventHandlerIF {
         sessionLifetime = updateInt(sessionLifetime, apiParams["session_lifetime"])
         apiSessionId = apiParams["api_session_id"] ?: ""
         // Time synchronisation
-        NoZoneDateTime.setClientToServerOffset(apiParams["server_datetime"] ?: "")
+        serverTimeZone = apiParams["server_timezone"] ?: ""
+        val serverDateTime = apiParams["server_datetime"] ?: ""
+        NoZoneDateTime.setClientToServerOffset(serverDateTime)
 
         welcomeMessage = (apiParams["server_welcome_message"] ?: "").replace("//", "\n")
         // User information and permissions
@@ -254,7 +265,7 @@ class ApiHandler private constructor(): Cron.Receiver, EventHandlerIF {
         tx.userId = apiUserId
         pendingQueue.add(tx)
         tx.writeStored(CACHE_PATH_PENDING)
-        logger.log(LoggerSeverity.INFO, "ApiHandler.addNewTxToPending",
+        logger.info("ApiHandler.addNewTxToPending",
             "#${tx.transactionId} ${tx.type} ${tx.tableName}: Pending queue ++: " + pendingQueue.size)
         return tx
     }
@@ -297,14 +308,30 @@ class ApiHandler private constructor(): Cron.Receiver, EventHandlerIF {
 
         if (!started) return
 
+        // Bootstrap support: if the queue becomes empty for the first time, hide the splash Screen
+        if (inBootstrap && pendingQueue.isEmpty() &&
+            ViewBuilder.singleton().stage(ViewBuilder.StageType.SPLASH).isShowing) {
+            Platform.runLater {
+                ViewBuilder.singleton().stage(ViewBuilder.StageType.SPLASH).hide()
+                Logger.singleton().resetConsole()
+                inBootstrap = false
+            }
+        }
+
         // start transaction, if not busy nor enabled and a transaction is
         // pending
         val nowSeconds = Clock.System.now().epochSeconds
         if ((nowSeconds * 1000) > paused) {
 
-            // send transactions, if idle
-            if (container.transactions.isEmpty() && pendingQueue.isNotEmpty())
-                processNextApiContainer()
+            // send transactions
+            if (pendingQueue.isNotEmpty()) {
+                // send right away, if the container is empty
+                if (container.transactions.isEmpty())
+                    processNextApiContainer()
+                // check whether the container needs clearing to be resent with the next API-trigger moment
+                else
+                    container.clearForRetry(keepAlivePeriod)
+            }
 
             // trigger session regeneration, if due
             val regenerateDueAt = lastSessionRegenerate + (sessionLifetime * 0.9)
@@ -315,7 +342,7 @@ class ApiHandler private constructor(): Cron.Receiver, EventHandlerIF {
             }
 
             // keep session alive
-            if ((nowSeconds) > (lastSessionActivity + (keepAlivePeriod / 2)) ) {
+            if ((nowSeconds) > (lastSessionActivity + (keepAlivePeriod * REFRESH_SESSION_PER_KEEP_ALIVE_PERIOD)) ) {
                 lastSessionActivity = nowSeconds
                 addNewTxToPending (Transaction.TxType.NOP, "", mapOf("sleep" to "0"))
             }
@@ -378,12 +405,12 @@ class ApiHandler private constructor(): Cron.Receiver, EventHandlerIF {
                 (e is ConnectTimeoutException) ||
                 (e is SocketTimeoutException)) {
                 showHttpsError("TimeOutException.")
-                logger.log(LoggerSeverity.ERROR,"ApiHandler.processNextApiContainer",
+                logger.error("ApiHandler.processNextApiContainer",
                     "$apiServerUrl: TimeOutException.")
                 handleHttpsError(ResultType.INTERNET_CONNECTION_TIMEOUT.result)
             }
             else {
-                logger.log(LoggerSeverity.ERROR,"ApiHandler.processNextApiContainer",
+                logger.error("ApiHandler.processNextApiContainer",
                     "$apiServerUrl: Connection failed.")
                 showHttpsError("Exception raised during connection setup.")
                 handleHttpsError(ResultType.INTERNET_CONNECTION_FAILED.result)
@@ -407,7 +434,7 @@ class ApiHandler private constructor(): Cron.Receiver, EventHandlerIF {
                     container.cResultMessage = "Page was moved. HTTP status code: " + response.status.value
                     showHttpsError("The page was moved. Maybe a redirect from http to https. Status code: "
                             + response.status.value + ". ")
-                    logger.log(LoggerSeverity.ERROR,"ApiHandler.processNextApiContainer",
+                    logger.error("ApiHandler.processNextApiContainer",
                         "$apiServerUrl: moved. Status = " + response.status.value)
                     apiServerUrl = ""
                     setCredentials(-1, "")
@@ -420,7 +447,7 @@ class ApiHandler private constructor(): Cron.Receiver, EventHandlerIF {
                         ResultType.SERVER_ERROR.result.code
                     container.cResultMessage = "HTTP status code: " + response.status.value
                     showHttpsError("Server error. Status code: " + response.status.value + ".")
-                    logger.log(LoggerSeverity.ERROR,"ApiHandler.processNextApiContainer",
+                    logger.error("ApiHandler.processNextApiContainer",
                         "$apiServerUrl: server error. Status = " + response.status.value)
                     handleHttpsError(ResultType.SERVER_ERROR.result)
                 }
@@ -431,7 +458,7 @@ class ApiHandler private constructor(): Cron.Receiver, EventHandlerIF {
                     container.cResultMessage = "HTTP status code: " + response.status.value +
                             ", response text = " + response.bodyAsText(Charsets.UTF_8)
                     showHttpsError("Undefined error @ $apiServerUrl. Status code: " + response.status.value + ".")
-                    logger.log(LoggerSeverity.ERROR,"ApiHandler.processNextApiContainer",
+                    logger.error("ApiHandler.processNextApiContainer",
                         "$apiServerUrl: undefined error. Status = " + response.status.value)
                     handleHttpsError(ResultType.HTTP_COMMUNICATION_ERROR.result)
                 }
@@ -452,7 +479,7 @@ class ApiHandler private constructor(): Cron.Receiver, EventHandlerIF {
         container.cParsingError = ""
         lastContainerResult = result
         lastContainerSuccessful = false
-        container.logResponseError( "ApiHandler.handleHttpsError", result)
+        container.logResponseError( "ApiHandler.handleHttpsError()", result)
 
         // Pause the connection for some time before retry
         paused = Clock.System.now().toEpochMilliseconds() + API_PAUSE_AFTER_TIMEOUT_MILLIS
